@@ -43,8 +43,6 @@ class ScheduledTasks(Service):
 	"""
 
 	# Timers in seconds
-	HOURLY_INTERVAL = 3600  # 1 hour
-	ALERT_INTERVAL = 300  # 5 minutes
 	SLEEP_SECONDS = 60  # 1 minute poll
 
 	def __init__(self, sender, clock=None):
@@ -57,13 +55,13 @@ class ScheduledTasks(Service):
 		self._last_current = 0
 		self._last_alert = 0
 
-	async def run_daily_forecast(self) -> bool:
+	async def run_daily_forecast(self, interval: int) -> bool:
 		"""
 		Fetch the next forecast entries and broadcast them over the mesh.
 
 		Limited to run only once per hour.
 		"""
-		if (self._current_timestamp - self._last_forecast) < self.HOURLY_INTERVAL:
+		if (self._current_timestamp - self._last_forecast) < interval:
 			# Last forecast was sent within 1 hour, do not spam the network
 			return False
 
@@ -79,13 +77,13 @@ class ScheduledTasks(Service):
 			return True
 		return False
 
-	async def run_current_weather(self) -> bool:
+	async def run_current_weather(self, interval: int) -> bool:
 		"""
 		Fetch current weather via the 'all' command
 
 		Limited to run only once per hour.
 		"""
-		if (self._current_timestamp - self._last_current) < self.HOURLY_INTERVAL:
+		if (self._current_timestamp - self._last_current) < interval:
 			# Last current was sent within 1 hour, do not spam the network
 			return False
 
@@ -101,13 +99,13 @@ class ScheduledTasks(Service):
 			return True
 		return False
 
-	async def run_alerts(self) -> bool:
+	async def run_alerts(self, interval: int) -> bool:
 		"""
 		Fetch new weather alerts and broadcast them over the mesh.
 
 		Limited to run only once per 5 minutes.
 		"""
-		if (self._current_timestamp - self._last_alert) < self.ALERT_INTERVAL:
+		if (self._current_timestamp - self._last_alert) < interval:
 			# Last alert check was recent, do not hammer the API
 			return False
 
@@ -145,25 +143,23 @@ class ScheduledTasks(Service):
 			self._current_timestamp = now.timestamp()
 			sent = False # Only send one broadcast per tick
 
-			# Alerts first: an alert broadcast preempts the other jobs for
-			# this tick.
-			if not sent and await self.run_alerts():
-				sent = True
+			# Iterate over each task as defined and process them if scheduled
+			# Limit this to only 1 task per tick!
+			for task in config.tasks:
+				if sent:
+					# Stop processing if a task has been processed
+					break
 
-			# Schedule for automated tasks (skipped if an alert already used
-			# this tick's broadcast slot)
-			if not sent:
-				if 6 <= hour <= 9:
-					# Run the forecast between hours of 6a-9a
-					if await self.run_daily_forecast():
-						sent = True
-				elif 10 <= hour <= 15:
-					# Provide current weather during the day
-					if await self.run_current_weather():
-						sent = True
-				elif 16 <= hour <= 18:
-					# Run the forecast between hours of 4p-6p
-					if await self.run_daily_forecast():
-						sent = True
+				if not task.scheduled(hour):
+					# If not scheduled for "now", skip
+					continue
+
+				# Find the appropriate task and try to process it
+				if task.name == 'alerts' and await self.run_alerts(task.interval):
+					sent = True
+				if task.name == 'forecast' and await self.run_daily_forecast(task.interval):
+					sent = True
+				if task.name == 'current' and await self.run_current_weather(task.interval):
+					sent = True
 
 			await asyncio.sleep(self.SLEEP_SECONDS)

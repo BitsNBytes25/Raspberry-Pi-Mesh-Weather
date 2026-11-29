@@ -4,25 +4,56 @@
 #
 # Global settings that don't belong to any one service.
 general:
+
   # Icon style used for forecast messages:
   #   "modern"     - colour emoji, best on modern clients
   #   "compatible" - U+2600-U+27BF block glyphs, safest on mesh devices
   #                  (default; avoids "*" glyphs on limited client fonts)
   icon_style: "compatible"
+
+  # Short label for this device used by some commands, eg
+  # "Forecast for {LABEL_HERE}: Light rain around 7A"
+  label: ""
+
   # Name or organisation operating this service, displayed by the 'about' command.
+  # Keep this short but descriptive.
   operated_by: ""
 
+  # Set to true to send times in 24-hour format.
+  # False uses 12-hour times with A/P suffixes
+  time_24h: false
+
+
 # Display Configuration
+#
 # Configuration to control the display on the raspberry pi, if one is present.
 display:
+
+  # True/False if onboard display support should be enabled
   enabled: false
+
+  # If enabled, set the driver for the display.
+  # Currently only "sh1106" is supported
+  type: sh1106
 
 
 # Radio Configuration
+#
+# Parameters for the radio hardware
 radio:
-  type: "meshcore"          # meshcore | meshtastic | cli
+
+  # Type of radio to use
+  #   "meshcore" - Use a MeshCore radio
+  #   "meshtastic" - Use a Meshtastic radio
+  #   "cli" - Use a CLI-only interface, useful for testing and debugging
+  type: "meshcore"
+
+  # No function at the moment, reserved for future use
   interface: "serial"
+
+  # Port the radio is exposed through, as listed in the filesystem
   port: "/dev/ttyUSB0"
+
   # Only used when type: "cli" (the hardware-free development radio):
   # public-key prefix of the "sender" for un-targeted direct messages.  Leave
   # empty to fall back to the first auth_radios entry.  Use `@<pubkey>` at
@@ -39,16 +70,27 @@ sensors:
 
 # Location Configuration
 location:
+  # Altitude, in meters, of the actual radio, BE VERY SPECIFIC!
+  # This is used in barometric pressure calculation for onboard sensors
+  # to adjust actual pressure to relative pressure.
   altitude: 250
-  label: ""
+
+  # Latitude of this radio, does not need to be exact, but please at least nearby
   lat: ""
+
+  # Longitude of this radio, does not need to be exact, but please at least nearby
   lon: ""
+
+  # International Air Transport Assoc. code for this region
+  # Used by MQTT brokers for region setting
   iata: XYZ
 
 
+# Weather Configuration
 weather:
   # Set to your OpenWeatherMap API key for forecast projection support
   # Obtain this via https://home.openweathermap.org/api_keys
+  # If this is omitted, weather and forecast lookups are disabled
   openweather_api_key: ""
 
 
@@ -65,36 +107,38 @@ home_assistant:
 # phrasings; exact command/alias matches are always tried first and win, and
 # the resolver only ever picks from the existing command catalog.  Replies are
 # produced by the normal commands.  When the resolver is unavailable or no
-# anchor matches closely enough (ai.threshold / ai.nltk_threshold), the usual
+# anchor matches closely enough (ai.threshold), the usual
 # "I don't understand that command" response is sent.
 #
-# Two backends are available, selected with ai.backend:
-#   - "transformer" — a small in-process sentence transformer (no sidecar
-#     process).  Best natural-language support, but heavy: the torch runtime
-#     plus a ~39 MB model; a 2GB Raspberry Pi is the recommended minimum.
-#     Replies typically take tens to low hundreds of milliseconds.
-#   - "nltk" — a lightweight lexical resolver (stemmed TF-IDF bag-of-words
-#     cosine similarity) with only a few hundred KB of nltk data and a few
-#     MB of RAM.  The fallback for low-memory Pis.
-# "auto" (default) uses the sentence-transformer resolver when it can load and
-# falls back to nltk when it cannot (low-RAM Pis, or an offline Pi with no
-# model cache).
 resolver:
+  # Enable or disable natural language processing resolvers
   enabled: false
-  # "auto" | "ai" | "nltk" (see the section comment above)
+
+  # Two backends are available,
+  #   - "ai" — a small in-process sentence transformer (no sidecar process).
+  #     Best natural-language support, but heavy: the torch runtime
+  #     plus a ~39 MB model; a 2GB Raspberry Pi is the recommended minimum.
+  #     Replies typically take tens to low hundreds of milliseconds.
+  #   - "nltk" — a lightweight lexical resolver (stemmed TF-IDF bag-of-words
+  #     cosine similarity) with only a few hundred KB of nltk data and a few
+  #     MB of RAM.  The fallback for low-memory Pis.
+  #   - "auto" (default) uses the sentence-transformer resolver when it can load and
+  #     falls back to nltk when it cannot.
   backend: auto
+
   # AI Transformer backend only:
   # Hugging Face model ID (auto-downloaded on first daemon load when online)
   # or an absolute path to a directory containing the model files for offline
   # Pis (e.g. produced with `huggingface-cli download ... --local-dir`).
   model_path: sentence-transformers/all-MiniLM-L6-v2
+
   # Minimum cosine similarity between a message and a command's anchors for it
-  # to be considered a match (0.0-1.0; higher is stricter).  Transformer only.
+  # to be considered a match (0.0-1.0; higher is stricter).
   threshold: 0.55
+
+  # The device to process models on,
+  # currently only "cpu" is supported.
   device: cpu
-  # nltk backend only: minimum cosine similarity for a match.  Defaults to
-  # ai.threshold when left unset.
-  #nltk_threshold: 0.55
 
 
 # Security
@@ -107,11 +151,129 @@ auth_radios:
 # MQTT Configuration
 # This structure allows for multiple brokers as requested
 mqtt:
+  - host: "mqtt1.okimesh.org"
+    port: 1883
+    usage: packets
   - host: "broker.example.com"
     port: 1883
     user: "username"
     password: "password"
     usage: packets
-  - host: "backup.example.com"
-    port: 1883
-    usage: packets
+
+
+commands:
+  temp:
+    # Each rule to convert conditions to a human-friendly message
+    #
+    # Rules are checked in order, and returns the message on the first matched rule
+    #
+    # Rules support:
+    #  * message - REQUIRED - the message to render
+    #  * temp_lt - Temperature (C) is less than N value
+    #  * temp_le - Temperature (C) is less than or equal to N value
+    #  * temp_gt - Temperature (C) is greater than N value
+    #  * temp_ge - Temperature (C) is greater than or equal to N value
+    #  * temp_between - Temperature (C) is >= N1 and <= N2
+    #  * humidity_lt - Humidity is less than N value
+    #  * humidity_le - Humidity is less than or equal to N value
+    #  * humidity_gt - Humidity is greater than N value
+    #  * humidity_ge - Humidity is greater than or equal to N value
+    #  * humidity_between - Humidity is >= N1 and <= N2
+    #  * pres_drop - Pressure is dropping quickly
+    #  * pres_rise - Pressure is rising quickly
+    #
+    # Autoreplacement options:
+    #  * {sun_icon} - Icon for full sun
+    #  * {cloud_icon} - Icon for cloudy weather
+    #  * {rain_icon} - Icon for rainy weather
+    #  * {freezing_icon} - Icon for freezing weather
+    #  * {snow_icon} - Icon for snowy weather
+    #  * {heat_icon} - Icon for hot weather
+    #  * {fire_icon} - Icon for overly hot weather
+    #  * {temps} - Current temperatures (°C / °F)
+    #  * {feels_like} - Current apparent temperatures (°C / °F)
+    rules:
+      - temp_lt: 1
+        message: "{freezing_icon} FREEZING! It's {temps} - Just stay home and get some hot chocolate!"
+      - temp_lt: 10
+        message: "{snow_icon} It's a brisk {temps} - grab a coat."
+      - temp_between: [10, 18]
+        humidity_gt: 80
+        message: "{rain_icon} Damp and chilly, it's currently {temps}. Grab a waterproof coat."
+      - temp_between: [10, 18]
+        pres_drop: true
+        message: "{cloud_icon} A bit chilly at {temps} and rain may be on the horizon."
+      - temp_between: [10, 18]
+        pres_rise: true
+        message: "{sun_icon} A bit chilly at {temps} but should be sunny."
+      - temp_between: [10, 18]
+        message: "A bit chilly right now at {temps}."
+      - temp_between: [19, 24]
+        pres_drop: true
+        humidity_between: [30, 60]
+        message: "{cloud_icon} Perfectly comfortable at {temps} but it may storm soon."
+      - temp_between: [19, 24]
+        pres_drop: true
+        humidity_ge: 60
+        message: "{rain_icon} It's a comfortable {temps} but is rather humid outside."
+      - temp_between: [19, 24]
+        pres_drop: true
+        message: "{cloud_icon} Comfortable and dry at {temps} but it may storm soon."
+      - temp_between: [19, 24]
+        humidity_between: [30, 60]
+        message: "{sun_icon} Perfectly comfortable at {temps}.  Go out for a nice walk."
+      - temp_between: [19, 24]
+        humidity_ge: 60
+        message: "{cloud_icon} It's a comfortable {temps} but is rather sticky."
+      - temp_between: [19, 24]
+        message: "{sun_icon} Perfectly comfortable and dry at {temps}.  Go out for a nice walk."
+      - temp_between: [25, 29]
+        pres_drop: true
+        message: "{rain_icon} It's a hot {temps} and feels like {feels_like}.  Expect storms soon."
+      - temp_between: [25, 29]
+        humidity_ge: 60
+        message: "{rain_icon} It's a hot and muggy {temps} and feels like {feels_like}."
+      - temp_between: [25, 29]
+        message: "{sun_icon} Warm and sunny at {temps}. Enjoy the heat!"
+      - temp_between: [30, 33]
+        humidity_ge: 60
+        message: "{heat_icon} It's a hot and muggy {temps} and feels like {feels_like}.  Take water & limit activity."
+      - temp_between: [30, 33]
+        message: "{heat_icon} It's a hot {temps} and feels like {feels_like}.  Take water."
+      - temp_ge: 34
+        humidity_ge: 60
+        message: "{fire_icon} It's an oppressive {temps} & feels like {feels_like}. STAY HYDRATED!"
+      - temp_ge: 34
+        humidity_le: 50
+        message: "{sun_icon} Hot and sunny at {temps} but very low humidity.  Enjoy the heat!"
+      - temp_ge: 34
+        message: "{sun_icon} Hot and sunny at {temps}. Enjoy the heat!"
+
+
+# Automatic Tasks
+#
+# Enable or disable various automation features
+tasks:
+  # Enable alerts all day long, at most every 5 minutes
+  - name: alerts
+    start: 0
+    end: 24
+    interval: 300
+
+  # Enable hourly forecast in the morning, once an hour
+  - name: forecast
+    start: 6
+    end: 9
+    interval: 3600
+
+  # Enable current conditions in the afternoon, once an hour
+  - name: current
+    start: 10
+    end: 15
+    interval: 3600
+
+  # Enable hourly forecast in the evening, once an hour
+  - name: forecast
+    start: 16
+    end: 18
+    interval: 3600

@@ -25,6 +25,7 @@ from raspberry_pi_mesh_weather.libs.icon_map import get_icon
 from raspberry_pi_mesh_weather.libs.pressure import get_pressure, get_pressure_change
 from raspberry_pi_mesh_weather.libs.temperature import get_temperature
 from raspberry_pi_mesh_weather.libs.wind import get_wind_compass, get_wind_speed
+from raspberry_pi_mesh_weather.libs.time_format import format_timestamp_time_full
 
 
 def _weather_icon(temp: float | None, humidity: float | None, pressure_change: float | None) -> str:
@@ -98,12 +99,12 @@ def cmd_all_sensors(target: str | None = None) -> CommandResponse:
 	# event, so nothing is appended in the evening.
 	next_sun = sun.get_next_sun_event()
 	if next_sun is not None:
-		sensors.append(f'{next_sun["name"]} {sun.format_time(next_sun["dt"])}')
+		sensors.append(f'{next_sun["name"]} {format_timestamp_time_full(next_sun["dt"])}')
 
 	if len(sensors) > 0:
 		icon = _weather_icon(temp, humidity, pressure_change)
-		if config.location.label:
-			header = f'Weather in {config.location.label}:'
+		if config.general.label:
+			header = f'Weather in {config.general.label}:'
 		else:
 			header = 'Current weather here:'
 		return CommandResponseSuccess(f'{icon} {header}\n' + ' | '.join(sensors))

@@ -46,8 +46,8 @@ class NltkService(Service):
 	`_index_anchors`).  Replies are always produced by the normal commands and
 	exact command/alias matches are handled before this service is consulted
 	(see `resolve_message` in `libs/commands/handler.py`).  If nltk or its data
-	are unavailable, or no anchor is close enough (`ai.nltk_threshold`, defaulting
-	to `ai.threshold`), resolution yields None and the existing "I don't
+	are unavailable, or no anchor is close enough (`ai.threshold`),
+	resolution yields None and the existing "I don't
 	understand that command" response is sent.
 
 	Footprint is a few hundred KB of nltk data and only a few MB of RAM, so it
@@ -161,7 +161,7 @@ class NltkService(Service):
 		Content tokens (non-stopword stems) are compared per anchor with cosine
 		similarity; the best-scoring anchor per command is considered, and the
 		command with the overall highest score is returned when that score
-		reaches `ai.nltk_threshold` (defaulting to `ai.threshold`).  Messages
+		reaches `ai.threshold`.  Messages
 		with no content tokens (e.g. "what can you do") fall back to an exact
 		token multiset match against an anchor.
 
@@ -218,11 +218,7 @@ class NltkService(Service):
 		if best_name is None:
 			return None
 
-		threshold = (
-			config.resolver.nltk_threshold
-			if config.resolver.nltk_threshold is not None
-			else config.resolver.threshold
-		)
+		threshold = config.resolver.threshold
 		if best_score >= threshold:
 			return get_command(str(best_name))
 		return None

@@ -43,7 +43,7 @@ def _patch_readings(
 	mocker.patch.object(all_sensors, 'get_wind_speed', return_value=wind_speed)
 	mocker.patch.object(all_sensors, 'get_wind_compass', return_value=wind_compass)
 	location = mocker.patch.object(all_sensors, 'config')
-	location.location.label = label
+	location.general.label = label
 	# The all command also reads the next sun event from the sun library; patch
 	# it (default None -> no sun item) and pin the module's clock to UTC so
 	# sun.format_time() is deterministic.
@@ -423,7 +423,7 @@ def _patch_forecast_cmd(mocker, entries, label='cbus', api='test-api-key'):
 	config.weather.openweather_api_key = api
 	config.location.lat = 39.96
 	config.location.lon = -83.0
-	config.location.label = label
+	config.general.label = label
 	weather = mocker.patch.object(forecast, 'OpenWeatherMap')
 	weather.return_value.get_daily_forecast.return_value = entries
 	return commands.cmd_daily_forecast(None)
@@ -574,7 +574,7 @@ def test_forecast_command_no_api_key(mocker):
 	config.weather.openweather_api_key = ''
 	config.location.lat = 39.96
 	config.location.lon = -83.0
-	config.location.label = 'cbus'
+	config.general.label = 'cbus'
 	result = commands.cmd_daily_forecast(None)
 
 	assert result.success is False
@@ -587,7 +587,7 @@ def test_forecast_command_empty_entries(mocker):
 	config.weather.openweather_api_key = 'test-api-key'
 	config.location.lat = 39.96
 	config.location.lon = -83.0
-	config.location.label = 'cbus'
+	config.general.label = 'cbus'
 	mocker.patch.object(forecast, 'OpenWeatherMap').return_value.get_daily_forecast.return_value = []
 	result = commands.cmd_daily_forecast(None)
 
@@ -723,7 +723,7 @@ def test_all_uses_owm_when_sensors_down(mocker):
 	mocker.patch.object(state, 'get_earliest', return_value=None)
 	mocker.patch.object(open_weather_map, 'get_current_conditions', return_value=OWM_CURRENT)
 	location = mocker.patch.object(all_sensors, 'config')
-	location.location.label = 'cbus'
+	location.general.label = 'cbus'
 	result = commands.cmd_all_sensors(None)
 
 	assert result.success is True
@@ -905,7 +905,7 @@ def test_all_owm_with_wind_shows_wind(mocker):
 	mocker.patch.object(state, 'get_earliest', return_value=None)
 	mocker.patch.object(open_weather_map, 'get_current_conditions', return_value=owm)
 	location = mocker.patch.object(all_sensors, 'config')
-	location.location.label = 'cbus'
+	location.general.label = 'cbus'
 	result = commands.cmd_all_sensors(None)
 
 	assert result.success is True
@@ -934,7 +934,7 @@ def _patch_sun_cmd(mocker, sunrise, sunset, label='cbus'):
 	mocker.patch.object(sun_lib, 'get_sunrise', return_value=sunrise)
 	mocker.patch.object(sun_lib, 'get_sunset', return_value=sunset)
 	location = mocker.patch.object(sun_command_module, 'config')
-	location.location.label = label
+	location.general.label = label
 	return sun_command_module.cmd_sun(None)
 
 
@@ -1040,7 +1040,7 @@ def _patch_alerts_cmd(mocker, alerts, label='cbus', lat=33.47, lon=-87.44):
 	config = mocker.patch.object(alerts_cmd_module, 'config')
 	config.location.lat = lat
 	config.location.lon = lon
-	config.location.label = label
+	config.general.label = label
 	mocker.patch.object(alerts_cmd_module, 'get_alerts', return_value=list(alerts))
 	return commands.cmd_alerts(None)
 
@@ -1082,7 +1082,7 @@ def test_alerts_command_fetch_failure(mocker):
 	config = mocker.patch.object(alerts_cmd_module, 'config')
 	config.location.lat = 33.47
 	config.location.lon = -87.44
-	config.location.label = 'cbus'
+	config.general.label = 'cbus'
 	mocker.patch.object(alerts_cmd_module, 'get_alerts', side_effect=Exception('api down'))
 	result = commands.cmd_alerts(None)
 

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [NEXT] - YYYY-MM-DD
 
+### Added
+
+- Tasks can be configured to enable, disable, or adjust the times scheduled notifications run on.  Controls broadcast messages.
+- Add `--dev` as command line argument for `install.sh`; allows dependencies to be installed in a dev environment without setting up production service.
+- Add 24-hour format as a configurable option for operators who prefer to broadcast that format.
+
+### Changed
+
+- Remove resolver.nltk_threshold and merged with resolver.threshold instead
+- Move location.label to general.label
+- Temperature mapping for current conditions moved to configuration; allows each individual step to be modified.  Eg in northern Ohio 5deg may be "chilly" whereas the same 5deg would be considered apocalypticly freezing in southern Florida.
+- Upgrade version of sentence-transformers required to 6.3.0
+- Implement Steadman's apparent temperature in temperature to support wind chill in addition to heat index.
+
 
 ## [2.1.0] - 2026-11-23
 

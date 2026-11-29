@@ -92,7 +92,7 @@ def patch_new_alerts(mocker, sequences, label='cbus'):
 	config = mocker.patch.object(scheduled_tasks, 'config')
 	config.location.lat = 33.47
 	config.location.lon = -87.44
-	config.location.label = label
+	config.general.label = label
 	return config
 
 

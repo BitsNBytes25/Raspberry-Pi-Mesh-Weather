@@ -83,7 +83,6 @@ def ai_config(mocker):
 	config = mocker.patch.object(nltk_ai_module, 'config')
 	config.resolver.enabled = True
 	config.resolver.threshold = 0.5
-	config.resolver.nltk_threshold = None
 	return config
 
 
@@ -165,7 +164,7 @@ class TestResolve:
 		# A stopword-only message plus a content word falls to the content
 		# path; at the default threshold it must not match (e.g. "today"
 		# against sun's "today's sunrise").
-		ai_config.resolver.nltk_threshold = 0.55
+		ai_config.resolver.threshold = 0.55
 		assert service.resolve('what can you do today') is None
 
 	@pytest.mark.asyncio
@@ -177,18 +176,18 @@ class TestResolve:
 		service._idf = {'temperat': 2.0, 'other': 2.0}
 		service._anchor_vectors = {'temperature': [('What is the temperature', {'temperat': 2.0, 'other': 2.0}, [])]}
 		service._anchor_count = 1
-		ai_config.resolver.nltk_threshold = 0.9
+		ai_config.resolver.threshold = 0.9
 		assert service.resolve('what is the temperature') is None
-		ai_config.resolver.nltk_threshold = 0.5
+		ai_config.resolver.threshold = 0.5
 		assert service.resolve('what is the temperature') is get_command('temperature')
 
 	@pytest.mark.asyncio
-	async def test_resolve_uses_nltk_threshold_key(self, ai_config, service, nltk_mocks):
+	async def test_resolve_uses_threshold_key(self, ai_config, service, nltk_mocks):
 		# A message that resolves only under the default threshold must not
-		# resolve when nltk_threshold is raised past it.
+		# resolve when threshold is raised past it.
 		await service.load()
 		assert service.resolve('give me the current pressure') is get_command('pressure')
-		ai_config.resolver.nltk_threshold = 0.9
+		ai_config.resolver.threshold = 0.9
 		assert service.resolve('give me the current pressure') is None
 
 	@pytest.mark.asyncio

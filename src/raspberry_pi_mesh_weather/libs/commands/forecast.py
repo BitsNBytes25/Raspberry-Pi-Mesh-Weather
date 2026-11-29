@@ -22,6 +22,7 @@ import logging
 from .handler import command, CommandResponse, CommandResponseError, CommandResponseSuccess
 from raspberry_pi_mesh_weather.libs.config import config
 from raspberry_pi_mesh_weather.libs.open_weather_map import OpenWeatherMap
+from raspberry_pi_mesh_weather.libs.time_format import format_hour_time_short
 
 # Descriptions with no precipitation / disruptive weather.  Used to decide
 # when to lead with the incoming weather (the "around" phrasing) instead of
@@ -30,21 +31,6 @@ CALM_WEATHER = {
 	'clear sky', 'few clouds', 'scattered clouds',
 	'partly cloudy', 'broken clouds', 'overcast clouds',
 }
-
-
-def _time_label(hour: int) -> str:
-	"""
-	Format a 24-hour time to a short human readable format.
-
-	'0' => 12 AM
-	'11' => 11 AM
-	'20' => 8 PM
-
-	:param hour: 24-hour time
-	"""
-	period = "A" if hour < 12 else "P"
-	hour12 = hour % 12 or 12
-	return f"{hour12}{period}"
 
 
 def _cap_first(text: str) -> str:
@@ -93,12 +79,12 @@ def _forecast_summary(entries: list[dict]) -> str:
 		# Calm skies now; lead with the first noteworthy weather event.
 		for b_desc, b_entry in runs[1:]:
 			if b_desc not in CALM_WEATHER:
-				return _cap_first(b_desc) + f" around {_time_label(b_entry['hour'])}"
+				return _cap_first(b_desc) + f" around {format_hour_time_short(b_entry['hour'])}"
 		# No noteworthy weather; everything is calm.
 		return _cap_first(a_desc)
 
 	# Notable weather now; it lasts until the next change.
-	return _cap_first(a_desc) + f" until {_time_label(runs[1][1]['hour'])}"
+	return _cap_first(a_desc) + f" until {format_hour_time_short(runs[1][1]['hour'])}"
 
 
 @command('forecast', direct=True, group=True)
@@ -114,7 +100,7 @@ def cmd_daily_forecast(target: str | None = None) -> CommandResponse:
 	api = config.weather.openweather_api_key
 	lat = config.location.lat
 	lon = config.location.lon
-	label = config.location.label
+	label = config.general.label
 
 	if api == '':
 		logging.error('No API key set for openweathermap.org, no forecast data available')
@@ -143,9 +129,9 @@ def cmd_daily_forecast(target: str | None = None) -> CommandResponse:
 		summary = _forecast_summary(entries)
 		lines = []
 		for entry in entries:
-			time = _time_label(entry['hour'])
-			spacer = (4 - len(time)) * ' '
-			lines.append(f"{entry['icon']}  {time}:{spacer}{_temp_label(entry)}")
+			time = format_hour_time_short(entry['hour'])
+			spacer = (3 - len(time)) * ' '
+			lines.append(f"{entry['icon']}  {time}: {spacer}{_temp_label(entry)}")
 
 		message = f"{header}: {summary}\n" + "\n".join(lines)
 		return CommandResponseSuccess(message)

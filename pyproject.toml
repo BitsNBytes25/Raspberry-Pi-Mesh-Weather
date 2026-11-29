@@ -17,6 +17,14 @@ dependencies = [
 [tool.uv]
 package = true
 
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+
 [dependency-groups]
 dev = [
     "pytest>=9.0.3",
@@ -38,7 +46,8 @@ display-sh1106 = [
 ]
 
 resolver-ai = [
-    "sentence-transformers==3.1.1",
+    "torch",
+    "sentence-transformers==6.3.0",
 ]
 resolver-nltk = [
     "nltk>=3.9.4",
