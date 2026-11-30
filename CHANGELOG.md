@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [NEXT] - YYYY-MM-DD
 
+
+## [2.2.0] - 2026-11-29
+
 ### Added
 
 - Tasks can be configured to enable, disable, or adjust the times scheduled notifications run on.  Controls broadcast messages.
