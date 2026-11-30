@@ -95,7 +95,7 @@ class SensorConfig:
 @dataclass
 class LocationConfig:
 	altitude: int | None = None
-	label: str = ''
+	label: str = ''  # This key has been migrated to general!
 	lat: float | None = None
 	lon: float | None = None
 	iata: str = 'XYZ'
@@ -115,6 +115,10 @@ class GeneralConfig:
 	icon_style: str = 'compatible'
 	# Name/organisation operating this service, shown by the 'about' command.
 	operated_by: str = ''
+	# Short label for this location, shown by the 'forecast' command.
+	label: str = ''
+	# Set to True to use 24-hour format
+	time_24h: bool = False
 
 
 @dataclass
@@ -142,6 +146,119 @@ class MqttConfig:
 
 
 @dataclass
+class TaskConfig:
+	name: str = ''
+	start: int = 0
+	end: int = 24
+	interval: int = 3600
+
+	def scheduled(self, hour: int) -> bool:
+		"""
+		Check if this task is scheduled to run at the requested hour
+		:param hour:
+		:return:
+		"""
+		return self.start <= hour <= self.end
+
+
+@dataclass
+class CommandTempRuleConfig:
+	"""
+	#  * message - REQUIRED - the message to render
+    #  * temp_lt - Temperature (C) is less than N value
+    #  * temp_le - Temperature (C) is less than or equal to N value
+    #  * temp_gt - Temperature (C) is greater than N value
+    #  * temp_ge - Temperature (C) is greater than or equal to N value
+    #  * temp_between - Temperature (C) is >= N1 and <= N2
+    #  * humidity_lt - Humidity is less than N value
+    #  * humidity_le - Humidity is less than or equal to N value
+    #  * humidity_gt - Humidity is greater than N value
+    #  * humidity_ge - Humidity is greater than or equal to N value
+    #  * humidity_between - Humidity is >= N1 and <= N2
+    #  * pres_drop - Pressure is dropping quickly
+    #  * pres_rise - Pressure is rising quickly
+	"""
+	message: str = ''
+	temp_lt: int | None = None
+	temp_le: int | None = None
+	temp_gt: int | None = None
+	temp_ge: int | None = None
+	temp_between: tuple[int, int] | None = None
+	humidity_lt: int | None = None
+	humidity_le: int | None = None
+	humidity_gt: int | None = None
+	humidity_ge: int | None = None
+	humidity_between: tuple[int, int] | None = None
+	pres_drop: bool | None = None
+	pres_rise: bool | None = None
+
+	def temp_matches(self, temperature) -> bool:
+		"""
+		Check if this rule matches the given temperature
+
+		:param temperature:
+		:return:
+		"""
+		if self.temp_lt is not None:
+			return temperature < self.temp_lt
+		if self.temp_le is not None:
+			return temperature <= self.temp_le
+		if self.temp_gt is not None:
+			return temperature > self.temp_gt
+		if self.temp_ge is not None:
+			return temperature >= self.temp_ge
+		if self.temp_between is not None:
+			return self.temp_between[0] <= temperature <= self.temp_between[1]
+		# This rule does not contain any temperature checks, default to allow
+		return True
+
+	def humidity_matches(self, humidity) -> bool:
+		"""
+		Checks if the humidity matches the given value
+
+		:param humidity:
+		:return:
+		"""
+		if self.humidity_lt is not None:
+			return humidity is not None and humidity < self.humidity_lt
+		if self.humidity_le is not None:
+			return humidity is not None and humidity <= self.humidity_le
+		if self.humidity_gt is not None:
+			return humidity is not None and humidity > self.humidity_gt
+		if self.humidity_ge is not None:
+			return humidity is not None and humidity >= self.humidity_ge
+		if self.humidity_between is not None:
+			return humidity is not None and self.humidity_between[0] <= humidity <= self.humidity_between[1]
+		# This rule does not contain any humidity checks, default to allow
+		return True
+
+	def pressure_matches(self, pressure_change) -> bool:
+		if self.pres_drop is not None:
+			return pressure_change == -1
+		if self.pres_rise is not None:
+			return pressure_change == 1
+		return True
+
+
+class CommandTempConfig:
+	rules: list[CommandTempRuleConfig]
+
+	def __init__(self, options):
+		self.rules = []
+		raw_rules = options.get('rules', None)
+		if raw_rules is not None:
+			for rule in raw_rules:
+				self.rules.append(CommandTempRuleConfig(**rule))
+
+
+class CommandsConfig:
+	temp: CommandTempConfig
+
+	def __init__(self, options):
+		self.temp = CommandTempConfig(options.get('temp', {}))
+
+
+@dataclass
 class Config:
 	display: DisplayConfig
 	radio: RadioConfig
@@ -153,6 +270,8 @@ class Config:
 	home_assistant: HomeAssistantConfig
 	auth_radios: list[str]
 	mqtt: list[MqttConfig]
+	commands: CommandsConfig
+	tasks: list[TaskConfig]
 
 	@classmethod
 	def load(cls, config_path: Path):
@@ -168,20 +287,36 @@ class Config:
 				sensors.append(SensorConfig(**sensor))
 
 		mqtts = []
-		for mqtt in raw_data['mqtt']:
-			mqtts.append(MqttConfig(**mqtt))
+		if 'mqtt' in raw_data and isinstance(raw_data['mqtt'], list):
+			for mqtt in raw_data['mqtt']:
+				mqtts.append(MqttConfig(**mqtt))
+
+		tasks = []
+		if 'tasks' in raw_data and isinstance(raw_data['tasks'], list):
+			for task in raw_data['tasks']:
+				tasks.append(TaskConfig(**task))
+
+		location = LocationConfig(**raw_data.get('location', {}))
+		general = GeneralConfig(**raw_data.get('general', {}))
+
+		if location.label and not general.label:
+			# Label has been migrated from location to general,
+			# support pulling from the legacy config option
+			general.label = location.label
 
 		return cls(
-			display=DisplayConfig(**raw_data['display']),
-			radio=RadioConfig(**raw_data['radio']),
+			display=DisplayConfig(**raw_data.get('display', {})),
+			radio=RadioConfig(**raw_data.get('radio', {})),
 			sensors=sensors,
-			location=LocationConfig(**raw_data['location']),
+			location=location,
 			resolver=ResolverConfig(**raw_data.get('resolver', {})),
-			weather=WeatherConfig(**raw_data['weather']),
-			general=GeneralConfig(**raw_data.get('general', {})),
-			home_assistant=HomeAssistantConfig(**raw_data['home_assistant']),
-			auth_radios=raw_data['auth_radios'],
+			weather=WeatherConfig(**raw_data.get('weather', {})),
+			general=general,
+			home_assistant=HomeAssistantConfig(**raw_data.get('home_assistant', {})),
+			auth_radios=raw_data.get('auth_radios', []),
 			mqtt=mqtts,
+			commands=CommandsConfig(raw_data.get('commands', {})),
+			tasks=tasks
 		)
 
 

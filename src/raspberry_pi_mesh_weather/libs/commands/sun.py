@@ -22,6 +22,7 @@ import time
 from .handler import command, CommandResponse, CommandResponseNoData, CommandResponseSuccess
 from raspberry_pi_mesh_weather.libs.config import config
 from raspberry_pi_mesh_weather.libs import sun
+from raspberry_pi_mesh_weather.libs.time_format import format_timestamp_time_full
 
 
 def _relative_label(ts: float, now: float) -> str:
@@ -55,13 +56,13 @@ def cmd_sun(target: str | None = None) -> CommandResponse:
 
 	lines = []
 	if sunrise is not None:
-		lines.append(f'Sunrise {sun.format_time(sunrise)} ({_relative_label(sunrise, now)})')
+		lines.append(f'Sunrise {format_timestamp_time_full(sunrise)} ({_relative_label(sunrise, now)})')
 	if sunset is not None:
-		lines.append(f'Sunset {sun.format_time(sunset)} ({_relative_label(sunset, now)})')
+		lines.append(f'Sunset {format_timestamp_time_full(sunset)} ({_relative_label(sunset, now)})')
 
 	if not lines:
 		return CommandResponseNoData('Sorry, but no sunrise/sunset available')
 
-	label = config.location.label
+	label = config.general.label
 	header = f'Sun in {label}:' if label else 'Sun here:'
 	return CommandResponseSuccess(header + '\n' + '\n'.join(lines))

@@ -1,7 +1,7 @@
 [project]
 name = "raspberry-pi-mesh-weather"
-version = "2.1.0"
-description = "Application to provide additional functionality on Mesh networks"
+version = "2.2.0"
+description = "Provides weather sensors and forecasts for Mesh networks"
 requires-python = ">=3.12"
 dependencies = [
     "paho-mqtt>=2.1.0",
@@ -16,6 +16,14 @@ dependencies = [
 
 [tool.uv]
 package = true
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
 
 [dependency-groups]
 dev = [
@@ -38,7 +46,8 @@ display-sh1106 = [
 ]
 
 resolver-ai = [
-    "sentence-transformers==3.1.1",
+    "torch",
+    "sentence-transformers==6.3.0",
 ]
 resolver-nltk = [
     "nltk>=3.9.4",

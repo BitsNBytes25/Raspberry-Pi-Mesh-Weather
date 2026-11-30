@@ -92,7 +92,7 @@ def patch_new_alerts(mocker, sequences, label='cbus'):
 	config = mocker.patch.object(scheduled_tasks, 'config')
 	config.location.lat = 33.47
 	config.location.lon = -87.44
-	config.location.label = label
+	config.general.label = label
 	return config
 
 
@@ -124,7 +124,7 @@ def test_run_daily_forecast_success_broadcasts(mocker):
 	svc = ScheduledTasks(sender)
 	patch_command(mocker, CommandResponseSuccess(message='Forecast: sunny'))
 
-	result = asyncio.run(svc.run_daily_forecast())
+	result = asyncio.run(svc.run_daily_forecast(100))
 
 	assert sender.sent == ['Forecast: sunny']
 	assert result is True
@@ -135,7 +135,7 @@ def test_run_daily_forecast_command_missing_does_not_broadcast(mocker):
 	svc = ScheduledTasks(sender)
 	mocker.patch(CMD, return_value=None)
 
-	result = asyncio.run(svc.run_daily_forecast())
+	asyncio.run(svc.run_daily_forecast(100))
 
 	assert sender.sent == []
 
@@ -145,7 +145,7 @@ def test_run_daily_forecast_failure_does_not_broadcast(mocker):
 	svc = ScheduledTasks(sender)
 	patch_command(mocker, CommandResponseError('open weather map down'))
 
-	result = asyncio.run(svc.run_daily_forecast())
+	asyncio.run(svc.run_daily_forecast(100))
 
 	assert sender.sent == []
 
@@ -155,7 +155,7 @@ def test_run_daily_forecast_no_data_does_not_broadcast(mocker):
 	svc = ScheduledTasks(sender)
 	patch_command(mocker, CommandResponseNoData())
 
-	result = asyncio.run(svc.run_daily_forecast())
+	asyncio.run(svc.run_daily_forecast(100))
 
 	assert sender.sent == []
 
@@ -168,7 +168,7 @@ def test_run_alerts_success_broadcasts(mocker):
 	svc = ScheduledTasks(sender)
 	patch_new_alerts(mocker, [[{'icon': 'ALERT', 'title': 'Tornado Warning'}]])
 
-	result = asyncio.run(svc.run_alerts())
+	result = asyncio.run(svc.run_alerts(100))
 
 	assert result is True
 	assert sender.sent == ['ALERT  Tornado Warning']
@@ -181,7 +181,7 @@ def test_run_alerts_missing_location_does_not_broadcast(mocker):
 	config.location.lat = None
 	config.location.lon = -87.44
 
-	result = asyncio.run(svc.run_alerts())
+	result = asyncio.run(svc.run_alerts(100))
 
 	assert result is False
 	assert sender.sent == []
@@ -192,7 +192,7 @@ def test_run_alerts_failure_does_not_broadcast(mocker):
 	svc = ScheduledTasks(sender)
 	patch_command(mocker, CommandResponseError('api down'))
 
-	result = asyncio.run(svc.run_alerts())
+	result = asyncio.run(svc.run_alerts(100))
 
 	assert result is False
 	assert sender.sent == []
@@ -203,7 +203,7 @@ def test_run_alerts_no_data_does_not_broadcast(mocker):
 	svc = ScheduledTasks(sender)
 	patch_new_alerts(mocker, [[]])
 
-	result = asyncio.run(svc.run_alerts())
+	result = asyncio.run(svc.run_alerts(100))
 
 	assert result is False
 	assert sender.sent == []
@@ -214,9 +214,9 @@ def test_run_alerts_gates_repeat_checks_within_interval(mocker):
 	svc = ScheduledTasks(sender)
 	patch_new_alerts(mocker, [[{'icon': 'ALERT', 'title': 'Tornado Warning'}]])
 
-	asyncio.run(svc.run_alerts())
+	asyncio.run(svc.run_alerts(100))
 	# Second check in the same tick is within the 5-minute window.
-	asyncio.run(svc.run_alerts())
+	asyncio.run(svc.run_alerts(100))
 
 	assert sender.sent == ['ALERT  Tornado Warning']
 
@@ -226,10 +226,10 @@ def test_run_alerts_runs_again_after_interval(mocker):
 	svc = ScheduledTasks(sender)
 	patch_new_alerts(mocker, [[{'icon': 'ALERT', 'title': 'Tornado Warning'}]])
 
-	asyncio.run(svc.run_alerts())
+	asyncio.run(svc.run_alerts(100))
 	# Advance the tick clock past the 5-minute window.
-	svc._current_timestamp += ScheduledTasks.ALERT_INTERVAL
-	asyncio.run(svc.run_alerts())
+	svc._current_timestamp += 101
+	asyncio.run(svc.run_alerts(100))
 
 	assert sender.sent == [
 		'ALERT  Tornado Warning',

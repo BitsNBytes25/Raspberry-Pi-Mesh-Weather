@@ -9,6 +9,15 @@ PROJECT_NAME="raspberry_pi_mesh_weather"
 INSTALL_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 UV_PATH="$HOME/.local/bin/uv"
 CONFIG="$INSTALL_DIR/config.yaml"
+DEV_MODE=false
+
+for arg in "$@"; do
+	case "$arg" in
+		--dev)
+			DEV_MODE=true
+			;;
+	esac
+done
 
 echo "📍 Detected Working Directory: $INSTALL_DIR"
 
@@ -17,11 +26,17 @@ if [ ! -e "$CONFIG" ]; then
 	exit 1
 fi
 
+if [ "$DEV_MODE" = "true" ]; then
+	echo "🔧 Dev mode enabled — skipping systemd service installation"
+fi
+
 # If the service exists, ensure it is stopped before updating the system.
-if [ -e /etc/systemd/system/mesh-weather.service ]; then
-	if sudo systemctl is-active mesh-weather >/dev/null; then
-		echo "Stopping mesh-weather prior to update"
-		sudo systemctl stop mesh-weather
+if [ ! "$DEV_MODE" = "true" ]; then
+	if [ -e /etc/systemd/system/mesh-weather.service ]; then
+		if sudo systemctl is-active mesh-weather >/dev/null; then
+			echo "Stopping mesh-weather prior to update"
+			sudo systemctl stop mesh-weather
+		fi
 	fi
 fi
 
@@ -131,6 +146,13 @@ if [ "$AI_NLK_ADDED" = "true" ]; then
 		echo "     WARNING: could not download nltk data; the nltk command resolver will"
 		echo "     not be usable until the data is available."
 	fi
+fi
+
+# Exit early in dev mode — dependencies are installed, no service setup needed.
+if [ "$DEV_MODE" = "true" ]; then
+	echo "✅ Dev install complete! Dependencies are ready for local development."
+	echo "   Run with: $UV_PATH run daemon"
+	exit 0
 fi
 
 echo "🛠️ Creating systemd service files..."

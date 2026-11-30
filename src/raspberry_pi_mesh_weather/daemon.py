@@ -218,7 +218,7 @@ async def daemon_main(test: bool = False):
 		for service in services:
 			await service.test()
 		# Get a list of commands to test too
-		from .libs.commands.handler import _direct_commands
+		from raspberry_pi_mesh_weather.libs.commands.handler import _direct_commands
 		cmds = []
 		for cmd in _direct_commands.keys():
 			if not _direct_commands[cmd]._settings['auth']:

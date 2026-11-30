@@ -28,17 +28,17 @@ def build_alerts_response(alerts) -> CommandResponse:
 	"""
 	Build a CommandResponse from a list of alert records.
 
-	Uses config.location.label for the header. Returns a
+	Uses config.general.label for the header. Returns a
 	CommandResponseNoData when there are no alerts; otherwise a
 	CommandResponseSuccess listing each record's icon and title, one per line.
 	"""
 	if not alerts:
 		return CommandResponseNoData('No weather alerts at this time.')
 
-	if config.location.label == '':
+	if config.general.label == '':
 		header = 'Weather Alerts'
 	else:
-		header = f'Alerts for {config.location.label}'
+		header = f'Alerts for {config.general.label}'
 
 	return CommandResponseSuccess(
 		f"{header}:\n" + '\n'.join(f"{alert['icon']}  {alert['title']}" for alert in alerts)

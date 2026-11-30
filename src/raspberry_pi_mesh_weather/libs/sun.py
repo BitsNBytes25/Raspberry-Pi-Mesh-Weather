@@ -17,7 +17,6 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://gnu.org>.
 #
-from datetime import datetime
 from time import time
 
 from raspberry_pi_mesh_weather.libs import open_weather_map
@@ -74,18 +73,3 @@ def get_next_sun_event(now: float | None = None) -> dict | None:
 	# The earliest event that is still ahead of now is the next one.
 	events.sort(key=lambda e: e[1])
 	return {'name': events[0][0], 'dt': events[0][1]}
-
-
-def format_time(ts: float) -> str:
-	"""
-	Format an epoch-second timestamp as a short local time-of-day string.
-
-	'12:13 PM', '8:18 PM', '12:00 AM'.
-
-	:param ts: epoch seconds.
-	:return: the time-of-day string.
-	"""
-	dt = datetime.fromtimestamp(ts)
-	period = 'AM' if dt.hour < 12 else 'PM'
-	hour12 = dt.hour % 12 or 12
-	return f'{hour12}:{dt.minute:02d} {period}'
