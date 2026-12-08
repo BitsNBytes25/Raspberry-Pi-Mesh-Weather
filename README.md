@@ -501,8 +501,8 @@ The system supports multiple MQTT brokers. Each entry in the mqtt list can conta
 | websocket       | boolean | False       | Whether to connect via WebSockets.                     |
 | tls             | boolean | False       | Whether to use TLS encryption.                         |
 | verify_tls      | boolean | True        | Whether to verify the TLS certificate.                 |
-| token           | boolean | False       | Whether to use a Bearer token for authentication.      |
-| token_audience  | string  | None        | The audience for the Bearer token.                     |
+| token           | boolean | False       | Whether to use a device token for authentication (Ed25519 JWT). |
+| token_audience  | string  | None        | The audience claim for the device token (e.g. mqtt.meshmapper.net). |
 | token_timeout   | int     | 3600        | Timeout for JWT expiration                             |
 | client_prefix   | string  | 'v1'        | A prefix to prepend to the client ID.                  |
 
@@ -516,9 +516,23 @@ mqtt:
   - host: mqtt1.okimesh.org
     port: 1883
     usage: packets
+  # MeshMapper community broker: WebSocket transport over TLS
+  - host: mqtt.meshmapper.net
+    port: 443
+    usage: packets
+    websocket: true
+    tls: true
+    verify_tls: true
+    token: true
+    token_audience: mqtt.meshmapper.net
 ```
 
-Token authentication is **only supported on Meshcore**.
+Token authentication is **only supported on Meshcore**.  The token is an
+Ed25519-signed JWT using the meshmapper/meshcore broker wire format, generated
+by the radio's own hardware crypto engine so the private key never leaves the
+device.  The MQTT username is `v1_<device public key>` and the password is the
+JWT.  Set `token_audience` to the broker hostname when the broker expects the
+`aud` claim (meshmapper-style brokers).
 
 Ensure to set `usage: packets` for MQTT servers that should receive raw packet feeds.
 

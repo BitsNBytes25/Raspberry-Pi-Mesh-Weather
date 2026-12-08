@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [NEXT] - YYYY-MM-DD
 
+### Added
+- MQTT broker support over WebSockets (`websocket: true`) with TLS — for meshmapper-style brokers that expose MQTT over `wss://host/` (e.g. `mqtt.meshmapper.net:443`).  The WS path is `/`.
+- MeshMapper-compatible device token authentication: an Ed25519-signed JWT (`{"alg":"Ed25519","typ":"JWT"}` header, `publicKey` claim, uppercase-hex signature) signed by the radio's own hardware crypto engine, published with the MQTT username `v1_<publicKey>`.  This matches the meshcoretomqtt/meshmapper broker wire format, so packets can be pushed to meshmapper.
+- MQTT auth token is refreshed before it expires (each radio loop tick), so auto-reconnections always present a valid token.
+
+### Changed
+- The generated token now uses the meshmapper wire format: `Ed25519` alg (was `EdDSA`), `publicKey` claim (was `public_key`), and hex-encoded signature (was base64url).
+- MQTT runner sets a 30-second connect timeout (low-bandwidth/high-latency sites).
+
+### Fixed
+- Token re-auth check referenced a nonexistent config field (`token_expiry`) and would crash when `token: true` was used.
+- Token signature was extracted from the signing result before the crypto engine finished; now uses the `signature` field of the result.
+- `config.yaml.example` used `user:` instead of `username:`, which would crash config loading.
+
 
 ## [2.2.0] - 2026-11-29
 

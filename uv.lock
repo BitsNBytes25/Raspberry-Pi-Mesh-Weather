@@ -1281,7 +1281,7 @@ wheels = [
 
 [[package]]
 name = "raspberry-pi-mesh-weather"
-version = "2.1.0"
+version = "2.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "paho-mqtt" },

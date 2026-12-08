@@ -156,9 +156,19 @@ mqtt:
     usage: packets
   - host: "broker.example.com"
     port: 1883
-    user: "username"
+    username: "username"
     password: "password"
     usage: packets
+  # MeshMapper community broker: WebSocket transport over TLS,
+  # Ed25519 token auth (token generated from the device key on the radio)
+  - host: "mqtt.meshmapper.net"
+    port: 443
+    usage: packets
+    websocket: true
+    tls: true
+    verify_tls: true
+    token: true
+    token_audience: "mqtt.meshmapper.net"
 
 
 commands:

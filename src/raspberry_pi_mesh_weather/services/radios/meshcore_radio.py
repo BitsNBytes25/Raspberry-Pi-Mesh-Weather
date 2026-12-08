@@ -217,6 +217,20 @@ class MeshcoreRadio(Service):
 		logging.info('MeshCore: Telemetry: %s', dev_tel)
 		logging.info('MeshCore: Tuning: %s', dev_tuning)
 
+	async def _refresh_mqtt_credentials(self):
+		"""Refresh MQTT auth credentials when the token is about to expire.
+		
+		Paho reuses the last-set username/password when auto-reconnecting,
+		so update the credentials on the client once the token is close to
+		expiry so any reconnect uses a fresh token.
+		"""
+		for connection in self.mqtt_connections or []:
+			if connection.auth is not None and connection.auth.reauth_required():
+				credentials = await connection.auth.get_credentials()
+				if credentials is not None and connection.client is not None:
+					connection.client.username_pw_set(*credentials)
+
+
 	async def run(self):
 		# Timers in seconds
 		LOCAL_INTERVAL = 900  # 15 minutes
@@ -260,6 +274,10 @@ class MeshcoreRadio(Service):
 					# Convert this to a standardized Contact (so it works on both MT and MC)
 					# and save to the persistent state
 					store_contact(MeshContact.from_meshcore(contact))
+
+			# Refresh the MQTT auth token before it expires so any reconnect
+			# uses a valid credential.
+			await self._refresh_mqtt_credentials()
 
 			if now - last_flood > FLOOD_INTERVAL:
 				# Send Flood (Network-wide) Advert

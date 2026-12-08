@@ -62,24 +62,32 @@ class MqttRunner:
 		# Trim the client ID to the first 23 characters
 		client_id = client_id[:23]
 
+		transport = 'websockets' if self.options.websocket else 'tcp'
 		self.client = mqtt.Client(
 			callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
 			client_id=client_id,
-			reconnect_on_failure=True
+			reconnect_on_failure=True,
+			transport=transport
 		)
 		self.client.on_connect = self.on_connect
 		self.client.on_publish = self.on_publish
 
 		# Paho supports automatic reconnection
 		self.client.reconnect_delay_set(60, 300)
+		self.client.connect_timeout = 30
 
-		if self.options.tls:
+		if self.options.websocket or self.options.tls:
 			logging.debug('MQTT Runner: Requiring TLS')
 			self.client.tls_set()
 
 			if not self.options.verify_tls:
 				logging.debug('MQTT Runner: Skipping TLS verification (allow self signed certs)')
 				self.client.tls_insecure_set(True)
+
+		if self.options.websocket:
+			# meshmapper-style brokers expose MQTT over the root path
+			self.client.ws_set_options(path='/')
+
 
 		if self.auth is not None:
 			logging.debug('MQTT Runner: Using authentication')
