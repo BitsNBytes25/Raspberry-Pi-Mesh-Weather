@@ -289,7 +289,35 @@ class Config:
 		mqtts = []
 		if 'mqtt' in raw_data and isinstance(raw_data['mqtt'], list):
 			for mqtt in raw_data['mqtt']:
-				mqtts.append(MqttConfig(**mqtt))
+				if mqtt.get('provider', False):
+					# Allow a provider alias to be provided to allow the user to not have to enter full details
+					provider = mqtt.get('provider')
+					if provider == 'meshmapper':
+						params = {
+							'host': 'mqtt.meshmapper.net',
+							'port': 443,
+							'usage': 'packets',
+							'websocket': True,
+							'tls': True,
+							'verify_tls': True,
+							'token': True,
+							'token_audience': 'mqtt.meshmapper.net'
+						}
+					elif provider == 'okimesh':
+						params = {
+							'host': 'mqtt1.okimesh.org',
+							'port': 1883,
+							'usage': 'packets',
+						}
+					else:
+						params = None
+
+					if params is not None:
+						mqtts.append(MqttConfig(**params))
+					else:
+						mqtts.append(MqttConfig(**mqtt))
+				else:
+					mqtts.append(MqttConfig(**mqtt))
 
 		tasks = []
 		if 'tasks' in raw_data and isinstance(raw_data['tasks'], list):

@@ -488,6 +488,28 @@ auth_radios:          # List of radio IDs allowed for administrative tasks
 
 ### MQTT Configuration
 
+Sample configurations for certain destinations are provided out of the box with minimal configuration.
+
+**Meshmapper MQTT**
+
+Alias to configure MQTT destination for uploading packets to [meshmapper.net](https://meshmapper.net)
+
+```yaml
+mqtt:
+  - provider: meshmapper
+```
+
+**OKIMesh MQTT**
+
+Alias to configure MQTT destination for uploading packets to [okimesh.org](https://okimesh.org)
+
+```yaml
+mqtt:
+  - provider: okimesh
+```
+
+**Custom MQTT**
+
 The system supports multiple MQTT brokers. Each entry in the mqtt list can contain:
 
 | Option          | Type    | Default     | Description                                            |
