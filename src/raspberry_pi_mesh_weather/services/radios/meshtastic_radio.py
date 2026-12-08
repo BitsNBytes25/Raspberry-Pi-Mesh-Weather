@@ -1,6 +1,9 @@
 import asyncio
+import datetime
+import importlib
 import logging
 import time
+from typing import Any
 
 import meshtastic
 import meshtastic.serial_interface
@@ -178,44 +181,34 @@ class MeshtasticRadio(Service):
 		if "decoded" in packet:
 			payload["payload"] = safe_serialize_val(packet["decoded"])
 
-		if self.mqtt_connections is not None:
+		if self.mqtt_connections:
 			for connection in self.mqtt_connections:
-				connection.push_data(topic, payload)
+				if "packets" in connection.options.usages and connection.connected:
+					connection.push_data(topic, payload)
 
 	async def _setup_mqtt(self):
 		self.mqtt_connections = []
 		for opts in config.mqtt:
 			# Each mqtt is a set of options for a different broker,
 			# This allows the user to define multiple targets to publish data to.
-			if opts.usage == 'packets':
-				# only register MQTT servers that are for packet captures
-				runner = MqttRunner(opts)
+			runner = MqttRunner(opts)
 
-				if opts.username:
-					auth = MqttAuthSimple(opts)
-				else:
-					auth = None
+			if opts.username:
+				auth = MqttAuthSimple(opts)
+			else:
+				auth = None
 
-				runner.set_auth(auth)
-				await runner.start()
-				self.mqtt_connections.append(runner)
+			runner.set_auth(auth)
+			await runner.start()
+			self.mqtt_connections.append(runner)
 
-	async def _setup_radio(self):
-		"""
-		Set up and connect to the meshcore radio
-		:return:
-		"""
-		radio_port = config.radio.port
-		logging.debug(f"Connecting Meshtastic via serial port {radio_port}")
-		try:
-			self.radio = meshtastic.serial_interface.SerialInterface(devPath=radio_port)
-		except FileNotFoundError:
-			logging.error(f"Mesh radio not found on port {radio_port}.  Please check your settings.")
-			return
-
-		if not self.radio:
-			logging.error('Could not connect to Mesh Radio')
-			return
+	async def _refresh_mqtt_credentials(self):
+		"""Refresh MQTT auth credentials when the token is about to expire."""
+		for connection in self.mqtt_connections or []:
+			if connection.auth is not None and connection.auth.reauth_required():
+				credentials = await connection.auth.get_credentials()
+				if credentials is not None and connection.client is not None:
+					connection.client.username_pw_set(*credentials)
 
 	async def stop(self):
 		if self.radio is None:
@@ -240,11 +233,44 @@ class MeshtasticRadio(Service):
 		# @todo
 		pass
 
+	async def publish_status(self, status: str):
+		"""Publish a status message to all configured status MQTT brokers."""
+		if not self.mqtt_connections:
+			return
+
+		payload: dict[str, Any] = {
+			'status': status,
+			'timestamp': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+			'origin': self.radio.localNode.get("name"),
+			'origin_id': str(self.radio.localNode.get("id", "")).upper(),
+			'radio': "meshtastic",
+			'model': self.radio.localNode.get("hardware_version"),
+			'firmware_version': self.radio.localNode.get("version"),
+			'client_version': f"Raspberry-Pi-Mesh-Weather/{importlib.metadata.version('raspberry-pi-mesh-weather')}",
+			'stats': {}
+		}
+
+		for connection in self.mqtt_connections:
+			if "status" in connection.options.usages and connection.connected:
+				topic = connection.options.topic or "meshtastic/status"
+				connection.push_data(topic, payload)
+
+	async def publish_packet(self, topic: str, payload: dict):
+		"""Publish a packet to all configured packet MQTT brokers."""
+		if not self.mqtt_connections:
+			return
+
+		for connection in self.mqtt_connections:
+			if "packets" in connection.options.usages and connection.connected:
+				connection.push_data(topic, payload)
+
 	async def run(self):
 		# Timers in seconds
 		FLOOD_INTERVAL = 3600  # 1 hour
+		STATUS_INTERVAL = 3600 # 1 hour
 
 		last_flood = 0
+		last_status = 0
 
 		logging.debug('Subscribing to channel messages...')
 		pub.subscribe(self.run_rx_log, 'meshtastic.receive')
@@ -252,17 +278,19 @@ class MeshtasticRadio(Service):
 
 		logging.debug('Mesh Radio Ready!')
 
+		# Initial status publish
+		await self.publish_status("online")
+
 		while self.running:
 			now = time.time()
 
-			# Update Peer/Repeater list
-			contacts = self.radio.nodes
-			raw_contacts = list(contacts.values())
-			logging.debug('contacts: %s', raw_contacts)
-			for contact in raw_contacts:
-				# Convert this to a standardized Contact (so it works on both MT and MC)
-				# and save to the persistent state
-				store_contact(MeshContact.from_meshmastic(contact))
+			# Refresh the MQTT auth token before it expires so any reconnect
+			# uses a valid credential.
+			await self._refresh_mqtt_credentials()
+
+			if now - last_status > STATUS_INTERVAL:
+				await self.publish_status("online")
+				last_status = now
 
 			if now - last_flood > FLOOD_INTERVAL:
 				# Send Flood (Network-wide) Advert

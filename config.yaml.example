@@ -151,24 +151,16 @@ auth_radios:
 # MQTT Configuration
 # This structure allows for multiple brokers as requested
 mqtt:
-  - host: "mqtt1.okimesh.org"
-    port: 1883
-    usage: packets
+  # Alias for MeshMapper
+  - provider: meshmapper
+  # Alias for OKIMesh
+  - provider: okimesh
+  # Custom MQTT broker
   - host: "broker.example.com"
     port: 1883
     username: "username"
     password: "password"
     usage: packets
-  # MeshMapper community broker: WebSocket transport over TLS,
-  # Ed25519 token auth (token generated from the device key on the radio)
-  - host: "mqtt.meshmapper.net"
-    port: 443
-    usage: packets
-    websocket: true
-    tls: true
-    verify_tls: true
-    token: true
-    token_audience: "mqtt.meshmapper.net"
 
 
 commands:

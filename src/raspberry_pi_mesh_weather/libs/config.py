@@ -132,7 +132,7 @@ class HomeAssistantConfig:
 class MqttConfig:
 	host: str = ''
 	port: int | None = None
-	usage: str | None = None
+	usage: str | list[str] | None = None
 	topic: str | None = None  # = 'meshcore/{IATA}/{PUBLIC_KEY}/packets'
 	username: str | None = None
 	password: str | None = None
@@ -143,6 +143,15 @@ class MqttConfig:
 	token_audience: str | None = None
 	token_timeout: int | None = None
 	client_prefix: str = 'v1'
+
+	@property
+	def usages(self) -> list[str]:
+		"""Return usages as a list for consistent handling."""
+		if isinstance(self.usage, list):
+			return self.usage
+		if self.usage is None:
+			return []
+		return [self.usage]
 
 
 @dataclass
@@ -296,7 +305,7 @@ class Config:
 						params = {
 							'host': 'mqtt.meshmapper.net',
 							'port': 443,
-							'usage': 'packets',
+							'usage': ['packets', 'status'],
 							'websocket': True,
 							'tls': True,
 							'verify_tls': True,
@@ -307,7 +316,7 @@ class Config:
 						params = {
 							'host': 'mqtt1.okimesh.org',
 							'port': 1883,
-							'usage': 'packets',
+							'usage': ['packets', 'status'],
 						}
 					else:
 						params = None
