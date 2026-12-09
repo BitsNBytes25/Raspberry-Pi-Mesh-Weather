@@ -16,8 +16,9 @@
 #
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://gnu.org>.
-
+import logging
 from enum import Enum
+from typing import Any
 
 from raspberry_pi_mesh_weather.libs.system_state import state
 
@@ -116,6 +117,16 @@ class MeshContact:
 
 		return c
 
+	def as_dict(self) -> dict[str, Any]:
+		return {
+			'public_key': self.public_key,
+			'name': self.name,
+			'lat': self.lat,
+			'lon': self.lon,
+			'last_heard': self.last_heard,
+			'type': self.type.name
+		}
+
 
 def store_contact(contact: MeshContact):
 	"""
@@ -140,6 +151,7 @@ def store_contact(contact: MeshContact):
 			break
 	if not exists:
 		contacts.append(contact)
+		logging.debug('New contact seen: %s', contact.as_dict())
 
 	state.set('contacts', contacts)
 
@@ -148,10 +160,16 @@ def get_contacts() -> list[MeshContact]:
 	return state.get('contacts', [])
 
 
-def get_repeater_names() -> list[str]:
-	contacts = get_contacts()
-	repeaters = []
-	for contact in contacts:
-		if contact.type == MeshContactType.REPEATER:
-			repeaters.append(contact.name)
-	return repeaters
+def remove_contact(public_key: str):
+	"""
+	Remove a contact from the application state
+
+	:param public_key: The public key of the contact to remove
+	:return:
+	"""
+	contacts = state.get('contacts', [])
+	new_contacts = [c for c in contacts if c.public_key != public_key]
+	if len(new_contacts) != len(contacts):
+		contacts = new_contacts
+		logging.debug('Contact removed: %s', public_key)
+		state.set('contacts', contacts)

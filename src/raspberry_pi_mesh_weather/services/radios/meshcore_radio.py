@@ -26,6 +26,7 @@ class MeshcoreRadio(Service):
 		self.rx_log_subscription = None
 		self.direct_subscription = None
 		self.channel_subscription = None
+		self.contact_subscription = None
 		self.radio = None
 		self.weather_channel = 1
 		self.mqtt_connections = None
@@ -80,6 +81,7 @@ class MeshcoreRadio(Service):
 		:return:
 		"""
 		logging.debug('Parsing CONTACT_MSG_RECV Event')
+		logging.debug(event)
 
 		text = event.payload.get('text', '').lower()
 		target = event.payload.get('pubkey_prefix', '')
@@ -123,6 +125,17 @@ class MeshcoreRadio(Service):
 		logging.debug('Parsing STATUS_RESPONSE Event')
 		from pprint import pprint
 		pprint(event.payload)
+
+	async def new_contact(self, event):
+		"""
+		Event to handle adding a new contact during the run timer
+		:param event:
+		:return:
+		"""
+		if event.type != EventType.ERROR:
+			# Convert this to a standardized Contact (so it works on both MT and MC)
+			# and save to the persistent state
+			store_contact(MeshContact.from_meshcore(event.payload))
 
 	async def _setup_mqtt(self):
 		self.mqtt_connections = []
@@ -186,6 +199,12 @@ class MeshcoreRadio(Service):
 		self.radio.unsubscribe(self.rx_log_subscription)
 		self.radio.unsubscribe(self.raw_data_subscription)
 		self.radio.unsubscribe(self.status_subscription)
+		self.radio.unsubscribe(self.contact_subscription)
+
+		# Notify the MQTT servers we are going offline
+		await self.publish_status('offline')
+
+		# Shutdown the radio
 		self.radio.stop()
 
 		self.radio = None
@@ -488,7 +507,6 @@ class MeshcoreRadio(Service):
 				if credentials is not None and connection.client is not None:
 					connection.client.username_pw_set(*credentials)
 
-
 	async def publish_status(self, status: str):
 		"""Publish a status message to all configured status MQTT brokers."""
 		if not self.mqtt_connections:
@@ -544,9 +562,9 @@ class MeshcoreRadio(Service):
 
 	async def run(self):
 		# Timers in seconds
-		LOCAL_INTERVAL = 900  # 15 minutes
-		FLOOD_INTERVAL = 10800  # 3 hours
-		STATUS_INTERVAL = 3600 # 1 hour
+		LOCAL_INTERVAL = 10800  # 3 hours
+		FLOOD_INTERVAL = 86400  # 1 day
+		STATUS_INTERVAL = 300 # 5 minutes
 
 		last_local = 0
 		last_flood = 0
@@ -567,6 +585,16 @@ class MeshcoreRadio(Service):
 		self.rx_log_subscription = self.radio.subscribe(EventType.RX_LOG_DATA, self.run_rx_log)
 		self.raw_data_subscription = self.radio.subscribe(EventType.RAW_DATA, self.run_raw_data)
 		self.status_subscription = self.radio.subscribe(EventType.STATUS_RESPONSE, self.run_status)
+		self.contact_subscription = self.radio.subscribe(EventType.NEW_CONTACT, self.new_contact)
+
+		# Update Peer/Repeater list
+		contacts = await self.radio.commands.get_contacts()
+		if contacts.type != EventType.ERROR:
+			raw_contacts = list(contacts.payload.values())
+			for contact in raw_contacts:
+				# Convert this to a standardized Contact (so it works on both MT and MC)
+				# and save to the persistent state
+				store_contact(MeshContact.from_meshcore(contact))
 
 		logging.debug('Mesh Radio Ready!')
 
@@ -580,16 +608,6 @@ class MeshcoreRadio(Service):
 
 		while self.running:
 			now = time.time()
-
-			# Update Peer/Repeater list
-			contacts = await self.radio.commands.get_contacts()
-			if contacts.type != EventType.ERROR:
-				raw_contacts = list(contacts.payload.values())
-				logging.debug('contacts: %s', raw_contacts)
-				for contact in raw_contacts:
-					# Convert this to a standardized Contact (so it works on both MT and MC)
-					# and save to the persistent state
-					store_contact(MeshContact.from_meshcore(contact))
 
 			# Refresh the MQTT auth token before it expires so any reconnect
 			# uses a valid credential.

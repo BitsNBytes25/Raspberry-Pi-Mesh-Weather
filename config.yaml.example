@@ -62,17 +62,16 @@ radio:
 
 
 # List of hardware sensors attached to the Pi
-sensors:
-  - type: bme280
-    port: 1
-    address: 0x76
+#sensors:
+#  - type: bme280
+#    port: 1
+#    address: 0x76
 
 
 # Location Configuration
 location:
-  # Altitude, in meters, of the actual radio, BE VERY SPECIFIC!
-  # This is used in barometric pressure calculation for onboard sensors
-  # to adjust actual pressure to relative pressure.
+  # Altitude, in meters, of the actual radio,
+  # used when using barometric sensors to calibrate relative pressure.
   altitude: 250
 
   # Latitude of this radio, does not need to be exact, but please at least nearby
