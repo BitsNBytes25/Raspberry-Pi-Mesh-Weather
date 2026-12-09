@@ -1,6 +1,6 @@
 [project]
 name = "raspberry-pi-mesh-weather"
-version = "2.2.0"
+version = "2.3.0"
 description = "Provides weather sensors and forecasts for Mesh networks"
 requires-python = ">=3.12"
 dependencies = [

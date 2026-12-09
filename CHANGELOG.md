@@ -5,14 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [NEXT] - YYYY-MM-DD
+## [2.3.0] - 2026-12-08
 
 ### Added
 - MQTT broker support over WebSockets (`websocket: true`) with TLS — for meshmapper-style brokers that expose MQTT over `wss://host/` (e.g. `mqtt.meshmapper.net:443`).  The WS path is `/`.
 - MeshMapper-compatible device token authentication: an Ed25519-signed JWT (`{"alg":"Ed25519","typ":"JWT"}` header, `publicKey` claim, uppercase-hex signature) signed by the radio's own hardware crypto engine, published with the MQTT username `v1_<publicKey>`.  This matches the meshcoretomqtt/meshmapper broker wire format, so packets can be pushed to meshmapper.
 - MQTT auth token is refreshed before it expires (each radio loop tick), so auto-reconnections always present a valid token.
 - Stats tracking to MQTT servers now supported!
-- Add support for "provider" alias in MQTT configurations
+- Add support for "provider" alias in MQTT configurations, this includes MeshMapper, OKIMesh, and MeshSonar for now.
+- Add support for changing the radio settings via service configuration
 
 ### Changed
 - The generated token now uses the meshmapper wire format: `Ed25519` alg (was `EdDSA`), `publicKey` claim (was `public_key`), and hex-encoded signature (was base64url).

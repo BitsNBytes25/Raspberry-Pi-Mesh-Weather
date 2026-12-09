@@ -1,6 +1,7 @@
-# Raspberry PI Mesh Weather Sensor
+# Raspberry PI Mesh Weather Sensor and Observer
 
 Provides weather forecasts and environmental sensor data to MeshCore or Meshtastic meshes.
+Also can publish packets and radio status to MQTT tracking servers.
 
 Designed to run on a Raspberry Pi, but can run on any Linux-based device.
 
@@ -361,12 +362,19 @@ display:
 
 Settings for the primary communication radio hardware.
 
-| Option    | Type    | Default        | Description                                       |
-|-----------|---------|----------------|---------------------------------------------------|
-| type      | string  | 'meshcore'     | The type of radio hardware (default is meshcore). |
-| interface | string  | 'serial'       | The connection method (default is serial).        |
-| port      | string  | '/dev/ttyUSB0' | The system path to the serial port.               |
-| baud_rate | integer | 115200         | The baud rate for serial communication.           |
+| Option           | Type    | Default        | Description                                       |
+|------------------|---------|----------------|---------------------------------------------------|
+| type             | string  | 'meshcore'     | The type of radio hardware (default is meshcore). |
+| interface        | string  | 'serial'       | The connection method (default is serial).        |
+| port             | string  | '/dev/ttyUSB0' | The system path to the serial port.               |
+| baud_rate        | integer | 115200         | The baud rate for serial communication.           |
+| name             | string  | None           | If defined, will set the radio public name.       |
+| frequency        | float   | None           | If defined, will set the radio frequency.         |
+| bandwidth        | float   | None           | If defined, will set the radio bandwidth.         |
+| spreading_factor | int     | None           | If defined, will set the radio SF.                |
+| coding_rate      | int     | None           | If defined, will set the radio CR.                |
+| path_size        | int     | None           | If defined, will set the radio path size.         |
+
 
 Example:
 
@@ -378,6 +386,10 @@ radio:
 ```
 
 Type can be set to "meshcore" or "meshtastic" based on the type of radio you have
+
+**Meshcore only** - name, frequency, bandwidth, spreading_factor, coding_rate, and path_size
+will update the radio configuration if defined.
+This allows you to configure the radio's behaviour from the service configuration.
 
 
 ### Sensor Configuration
@@ -508,25 +520,34 @@ mqtt:
   - provider: okimesh
 ```
 
+**MeshSonar MQTT**
+
+Alias to configure MQTT destination for uploading packets to [meshsonar.com](https://meshsonar.com)
+
+```yaml
+mqtt:
+  - provider: meshsonar
+```
+
 **Custom MQTT**
 
 The system supports multiple MQTT brokers. Each entry in the mqtt list can contain:
 
-| Option          | Type    | Default     | Description                                            |
-|-----------------|---------|-------------|--------------------------------------------------------|
-| host            | string  | ''          | The hostname or IP of the MQTT broker.                 |
-| port            | integer | None        | The port of the MQTT broker (default is usually 1883). |
-| usage           | string  | None        | Usage for this MQTT broker                             |
-| topic           | string  | (automatic) | The MQTT topic. Supports placeholders like {IATA}.     |
-| username        | string  | None        | The username for MQTT authentication.                  |
-| password        | string  | None        | The password for MQTT authentication.                  |
-| websocket       | boolean | False       | Whether to connect via WebSockets.                     |
-| tls             | boolean | False       | Whether to use TLS encryption.                         |
-| verify_tls      | boolean | True        | Whether to verify the TLS certificate.                 |
-| token           | boolean | False       | Whether to use a device token for authentication (Ed25519 JWT). |
+| Option          | Type    | Default     | Description                                                         |
+|-----------------|---------|-------------|---------------------------------------------------------------------|
+| host            | string  | ''          | The hostname or IP of the MQTT broker.                              |
+| port            | integer | None        | The port of the MQTT broker (default is usually 1883).              |
+| usage           | string  | None        | Usage for this MQTT broker                                          |
+| topic           | string  | (automatic) | The MQTT topic. Supports placeholders like {IATA}.                  |
+| username        | string  | None        | The username for MQTT authentication.                               |
+| password        | string  | None        | The password for MQTT authentication.                               |
+| websocket       | boolean | False       | Whether to connect via WebSockets.                                  |
+| tls             | boolean | False       | Whether to use TLS encryption.                                      |
+| verify_tls      | boolean | True        | Whether to verify the TLS certificate.                              |
+| token           | boolean | False       | Whether to use a device token for authentication (Ed25519 JWT).     |
 | token_audience  | string  | None        | The audience claim for the device token (e.g. mqtt.meshmapper.net). |
-| token_timeout   | int     | 3600        | Timeout for JWT expiration                             |
-| client_prefix   | string  | 'v1'        | A prefix to prepend to the client ID.                  |
+| token_timeout   | int     | 3600        | Timeout for JWT expiration                                          |
+| client_prefix   | string  | 'v1'        | A prefix to prepend to the client ID.                               |
 
 Example:
 
