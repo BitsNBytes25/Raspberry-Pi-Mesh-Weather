@@ -30,6 +30,18 @@ class RadioConfig:
 	# falls back to the first entry of `auth_radios` so authorized commands
 	# work by default.
 	target: str = ''
+	# The name of the radio.
+	name: str | None = None
+	# The radio frequency in MHz.
+	frequency: float | None = None
+	# The radio bandwidth in kHz.
+	bandwidth: float | None = None
+	# The radio spreading factor.
+	spreading_factor: int | None = None
+	# The radio coding rate.
+	coding_rate: int | None = None
+	# The radio path size.
+	path_size: int | None = None
 
 
 @dataclass
@@ -311,6 +323,17 @@ class Config:
 							'verify_tls': True,
 							'token': True,
 							'token_audience': 'mqtt.meshmapper.net'
+						}
+					elif provider == 'meshsonar':
+						params = {
+							'host': 'mqtt.meshsonar.com',
+							'port': 443,
+							'usage': ['packets', 'status'],
+							'websocket': True,
+							'tls': True,
+							'verify_tls': True,
+							'token': True,
+							'token_audience': 'mqtt.meshsonar.com'
 						}
 					elif provider == 'okimesh':
 						params = {

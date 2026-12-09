@@ -156,23 +156,87 @@ class MeshcoreRadio(Service):
 			await runner.start()
 			self.mqtt_connections.append(runner)
 
-	async def _setup_radio(self):
+	async def _apply_radio_config(self) -> bool:
+		"""
+		Check current radio settings against config and apply if different.
+
+		:return: True if frequency was changed and a restart is required.
+		"""
+		if not self.radio:
+			return False
+
+		changed = False
+
+		# Current values from self.radio.self_info
+		current_name = self.get_public_name()
+		current_freq = self.get_radio_frequency()
+		current_bw = self.get_radio_bandwidth()
+		current_sf = self.get_radio_spreading_factor()
+		current_cr = self.get_radio_coding_rate()
+		current_ps = await self.radio.commands.get_path_hash_mode()
+
+		# Target values from config.radio
+		target_name = config.radio.name
+		target_freq = config.radio.frequency or current_freq
+		target_bw = config.radio.bandwidth or current_bw
+		target_sf = config.radio.spreading_factor or current_sf
+		target_cr = config.radio.coding_rate or current_cr
+		target_ps = config.radio.path_size
+
+		# Apply name if specified and different
+		if target_name and current_name != target_name:
+			logging.info(f"Changing name from {current_name} to {target_name}")
+			await self.radio.commands.set_name(target_name)
+			changed = True
+
+		# Apply frequency if specified and different
+		if (
+			(target_freq and current_freq != target_freq)
+			or (target_bw and current_bw != target_bw)
+			or (target_sf and current_sf != target_sf)
+			or (target_cr and current_cr != target_cr)
+		):
+			# These are all shared by one single command
+			current_set = f"{current_freq},{current_bw},{current_sf},{current_cr}"
+			target_set = f"{target_freq},{target_bw},{target_sf},{target_cr}"
+			logging.info(f"Changing frequency from {current_set} to {target_set}")
+			await self.radio.commands.set_radio(target_freq, target_bw, target_sf, target_cr)
+			changed = True
+
+		# Apply path size if specified and different
+		if target_ps and target_ps != current_ps:
+			logging.info(f"Changing path hash size from {current_ps} to {target_ps}")
+			await self.radio.commands.set_path_hash_mode(target_ps)
+			changed = True
+
+		return changed
+
+	async def _setup_radio(self) -> bool:
 		"""
 		Set up and connect to the meshcore radio
-		:return:
+		:return: True if frequency was changed and a restart is required.
 		"""
 		radio_port = config.radio.port
 		radio_baud = config.radio.baud_rate
+		retry = 0
 		logging.debug(f"Connecting Meshcore via serial port {radio_port}")
-		try:
-			self.radio = await MeshCore.create_serial(radio_port, radio_baud)
-		except FileNotFoundError:
-			logging.error(f"Mesh radio not found on port {radio_port}.  Please check your settings.")
-			return
+		while self.radio is None and retry < 6:
+			retry += 1
+			try:
+				self.radio = await MeshCore.create_serial(radio_port, radio_baud)
+			except FileNotFoundError:
+				if retry < 6:
+					logging.error('Could not connect, retrying...')
+					await asyncio.sleep(10)
 
 		if not self.radio:
-			logging.error('Could not connect to Mesh Radio')
-			return
+			logging.error(f"Mesh radio could not be connected to via port {radio_port}.  Please check your settings.")
+			return False
+
+		# Apply radio configuration
+		if await self._apply_radio_config():
+			# If a radio configuration requires restart, stop here
+			return True
 
 		# Some devices allow setting this via custom variables or specific commands
 		# This ensures discovered nodes are added to memory automatically
@@ -188,6 +252,8 @@ class MeshcoreRadio(Service):
 
 		# Sync the clock
 		await self.radio.commands.set_time(int(time.time()))
+
+		return False
 
 	async def stop(self):
 		if self.radio is None:
@@ -212,7 +278,18 @@ class MeshcoreRadio(Service):
 
 	async def load(self) -> bool:
 		# Set up the radio connection
-		await self._setup_radio()
+		needs_restart = await self._setup_radio()
+
+		if needs_restart:
+			logging.info('Frequency change detected, restarting radio...')
+			# Apply config changes first (e.g., await mc.commands.set_radio(...))
+			await self.radio.commands.reboot()
+			await asyncio.sleep(20)
+			self.radio = None
+			await self._setup_radio()
+
+		if self.radio is None:
+			return False
 
 		# Try to set up MQTT brokers that are requested,
 		# This must be done after a connection to the radio is established.

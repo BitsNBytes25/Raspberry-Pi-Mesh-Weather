@@ -60,6 +60,27 @@ radio:
   # the prompt to target a specific radio instead.
   target: ""
 
+  # Uncomment and populate to set the public name of your radio
+  #name: "Your Radio Name"
+
+  # The radio frequency in MHz.
+  #frequency: 910.525
+
+  # The radio bandwidth in kHz.
+  #bandwidth: 62.5
+
+  # The radio spreading factor.
+  #spreading_factor: 7
+
+  # The radio coding rate.
+  #coding_rate: 5
+
+  # The radio path size.
+  # 0 = 1-byte, 64 hops
+  # 1 = 2-byte, 32 hops
+  # 2 = 3-byte, 21 hops
+  #path_size: 1
+
 
 # List of hardware sensors attached to the Pi
 #sensors:
@@ -152,14 +173,19 @@ auth_radios:
 mqtt:
   # Alias for MeshMapper
   - provider: meshmapper
+
   # Alias for OKIMesh
   - provider: okimesh
+
+  # Alias for MeshSonar
+  - provider: meshsonar
+
   # Custom MQTT broker
-  - host: "broker.example.com"
-    port: 1883
-    username: "username"
-    password: "password"
-    usage: packets
+  #- host: "broker.example.com"
+  #  port: 1883
+  #  username: "username"
+  #  password: "password"
+  #  usage: packets
 
 
 commands:

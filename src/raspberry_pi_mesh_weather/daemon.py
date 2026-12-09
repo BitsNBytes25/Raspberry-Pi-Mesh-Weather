@@ -178,6 +178,9 @@ async def daemon_main(test: bool = False):
 	radio, radio_loaded = await _load_radio(config.radio.type)
 	if radio_loaded and radio:
 		services.append(radio)
+	else:
+		logging.error('Unable to load radio, bailing out')
+		sys.exit(1)
 
 	# Load the AI command resolver if requested (opt-in): the sentence
 	# transformer resolver on capable hardware, with the lightweight nltk
