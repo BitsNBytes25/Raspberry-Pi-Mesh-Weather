@@ -615,7 +615,7 @@ class MeshcoreRadio(Service):
 			'radio': f"{freq},{bw},{sf},{cr}",
 			'model': await self.get_model(),
 			'firmware_version': await self.get_firmware(),
-			'client_version': f"Raspberry-Pi-Mesh-Weather/{importlib.metadata.version('raspberry-pi-mesh-weather')}",
+			'client_version': f"MeshWeather+/{importlib.metadata.version('raspberry-pi-mesh-weather')}",
 			'stats': {}
 		}
 

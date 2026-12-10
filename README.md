@@ -1,9 +1,30 @@
-# Raspberry PI Mesh Weather Sensor and Observer
+# MeshWeather+
 
-Provides weather forecasts and environmental sensor data to MeshCore or Meshtastic meshes.
-Also can publish packets and radio status to MQTT tracking servers.
+Simple weather station for a Raspberry Pi (or other Linux device)
+to broadcast weather conditions over MeshCore or Meshtastic.
 
-Designed to run on a Raspberry Pi, but can run on any Linux-based device.
+Supports local weather sensors and data from OpenWeather.
+
+![MeshWeather+ Showcase Header](docs/media/project-header.webp)
+
+
+## Hardware
+
+**Simple Build**
+
+A simple build for this project consists of a mesh radio connected via USB to a computer.
+
+![Illustration of a simple build](docs/media/hardware-overview-simple.png)
+
+In this configuration, the computer pulls all weather data from OpenWeather to be broadcast over the mesh.
+
+**Sensor Build**
+
+![Illustration of a sensor build](docs/media/hardware-overview-sensors.png)
+
+A BME280 or compatible environmental sensor can be attached to the Raspberry Pi
+to retrieve condition data from the local environment,
+eliminating the need for an internet connection for basic temperature, pressure, and humidity.
 
 **Currently only serial/USB connected radios are supported.**
 
@@ -37,7 +58,7 @@ sensor for them).
 ### Display
 
 Supports displaying basic information to an attached OLED display; useful for diagnostic work.
-Send the (authorized) message "wake" to the device to wake up the display for 2 minutes.
+Send the message "wake" to the device from an authorized radio to wake up the display for 2 minutes.
 
 **Supports**
 
@@ -117,22 +138,6 @@ Face cache on first daemon load when connectivity is available.  For an
 offline Pi, pre-download the model to a local directory and point `resolver.model_path`
 at it:
 
-
-## Example Hardware
-
-This project does not need any hardware other than a radio and a Pi, 
-but environmental sensors may be added to the Pi to retrieve local conditions.
-
-Refer to our [build guide](https://bitsnbytes.dev/posts/2026-05/pi-mesh-weather-sensor.html)
-for details on assembling the hardware for this project and wiring schematics.
-
-![Assembled Hardware](docs/media/raspberry-pi-mesh-radio.webp)
-
-An even simpler option is just to attach a Meshtastic or MeshCore radio (in USB companion mode)
-to the USB of a Raspberry Pi and call it a day.
-The Pi will still support pulling forecasts and alerts from online sources for broadcast to the mesh.
-
-
 ## Installation
 
 ```bash
@@ -147,6 +152,9 @@ vim config.yaml
 ./install.sh
 ```
 
+The install script will add appropriate dependencies, install a service for keeping the application running,
+test the installation, and start the service on a successful test run.
+
 ### Installation on 32-bit OS
 
 Raspberry Pi 2 may ship with a 32-bit operating system; in that case you may need to manually install additional dependencies.
@@ -158,6 +166,22 @@ sudo apt install -y python3-dev libjpeg-dev zlib1g-dev libfreetype6-dev
 # One of the dependencies for meshtastic is rust; include that from source.
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```
+
+
+## Example Build
+
+This project does not need any hardware other than a radio and a Pi, 
+but environmental sensors may be added to the Pi to retrieve local conditions.
+
+Refer to our [build guide](https://bitsnbytes.dev/posts/2026-05/pi-mesh-weather-sensor.html)
+for details on assembling the hardware for this project and wiring schematics.
+
+![Assembled Hardware](docs/media/raspberry-pi-mesh-radio.webp)
+
+An even simpler option is just to attach a Meshtastic or MeshCore radio (in USB companion mode)
+to the USB of a Raspberry Pi and call it a day.
+The Pi will still support pulling forecasts and alerts from online sources for broadcast to the mesh.
+
 
 ## Development
 
@@ -197,15 +221,18 @@ Install optional hardware features with `--group`, or all of them at once with `
 
 ```bash
 uv sync --frozen --group radio-meshcore       # MeshCore radio support
-uv sync --frozen --group radio-meshtastic      # Meshtastic radio support
-uv sync --frozen --group sensor-bme280         # BME280 sensor support
-uv sync --frozen --group display-sh1106        # SH1106 OLED display support
-uv sync --frozen --all                          # or all optional groups
+uv sync --frozen --group radio-meshtastic     # Meshtastic radio support
+uv sync --frozen --group sensor-bme280        # BME280 sensor support
+uv sync --frozen --group display-sh1106       # SH1106 OLED display support
+uv sync --frozen --all                        # or all optional groups
 ```
 
-Each hardware service is loaded lazily and the daemon logs an error if the hardware isn't present, so the application will still start on a dev machine without the full hardware stack attached.
+Each hardware service is loaded lazily and the daemon logs an error if the hardware isn't present, 
+so the application will still start on a dev machine without the full hardware stack attached.
 
-> **Note:** when enabling or disabling a hardware feature, re-run the appropriate `uv sync` command so the dependency groups match your configuration. The same applies to `install.sh` on the production device.
+> **Note:** when enabling or disabling a hardware feature, 
+> re-run the appropriate `uv sync` command so the dependency groups match your configuration. 
+> The same applies to `install.sh` on the production device.
 
 ### Running Tests
 
@@ -242,7 +269,9 @@ source .venv/bin/activate
 daemon --debug
 ```
 
-> **Note:** for production use on the Pi, use `install.sh` instead, which creates a `systemd` service that runs the daemon in the background. See the [Installation](#installation) section.
+> **Note:** for production use on the Pi, use `install.sh` instead, 
+> which creates a `systemd` service that runs the daemon in the background. 
+> See the [Installation](#installation) section.
 
 ## Supported Commands (Weather channel)
 
@@ -255,7 +284,7 @@ daemon --debug
 * !forecast - Get a rolling forecast starting from now
 * !alerts - Get any current weather alerts
 
-![Example Group Chat](docs/media/chat-group.webp)
+![Example Group Chat](docs/media/phone-group.webp)
 
 
 ## Supported Commands (direct message)
@@ -280,7 +309,7 @@ daemon --debug
 (🔒 denotes commands which require authorization)
 
 
-![Example Direct Message](docs/media/chat-direct.webp)
+![Example Direct Message](docs/media/phone-dm.webp)
 
 
 ## Example Responses
@@ -501,6 +530,7 @@ auth_radios:          # List of radio IDs allowed for administrative tasks
 ### MQTT Configuration
 
 Sample configurations for certain destinations are provided out of the box with minimal configuration.
+Note, multiple MQTT brokers **are allowed**, so all/any can be enabled at the same time.
 
 **Meshmapper MQTT**
 
@@ -632,6 +662,9 @@ commands:
         humidity_gt: 80
         message: "{rain_icon} Damp and chilly, it's currently {temps}. Grab a waterproof coat."
 ```
+
+Messages are fully configurable because 5°C / 41°F in Ohio is shorts weather
+whereas the same temperature in Florida would be heavy coat weather.
 
 The **message** is required for each rule as this defines the message to return.
 
