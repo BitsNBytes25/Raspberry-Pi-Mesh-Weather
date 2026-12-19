@@ -157,7 +157,26 @@ def store_contact(contact: MeshContact):
 
 
 def get_contacts() -> list[MeshContact]:
+	"""
+	Get all contacts discovered
+
+	:return:
+	"""
 	return state.get('contacts', [])
+
+
+def get_repeater_names() -> list[str]:
+	"""
+	Get the names of all repeaters discovered
+
+	:return:
+	"""
+	contacts = state.get('contacts', [])
+	repeaters = []
+	for contact in contacts:
+		if contact.type == MeshContactType.REPEATER:
+			repeaters.append(contact.name)
+	return repeaters
 
 
 def remove_contact(public_key: str):
