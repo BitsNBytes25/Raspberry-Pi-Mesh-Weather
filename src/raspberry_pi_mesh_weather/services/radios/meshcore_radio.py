@@ -15,7 +15,7 @@ from raspberry_pi_mesh_weather.libs.config import config
 from raspberry_pi_mesh_weather.libs.mesh_contacts import MeshContact, store_contact
 from raspberry_pi_mesh_weather.libs.meshcore_packet import MeshcorePacket
 from raspberry_pi_mesh_weather.libs.mqtt import MqttRunner
-from raspberry_pi_mesh_weather.services.service import Service
+from raspberry_pi_mesh_weather.services.service import Service, ShutdownRequested
 
 
 class MeshcoreRadio(Service):
@@ -27,6 +27,9 @@ class MeshcoreRadio(Service):
 		self.direct_subscription = None
 		self.channel_subscription = None
 		self.contact_subscription = None
+		self.disconnect_subscription = None
+		self._radio_disconnected = False
+		self._disconnected_event = asyncio.Event()
 		self.radio = None
 		self.weather_channel = 1
 		self.mqtt_connections = None
@@ -125,6 +128,17 @@ class MeshcoreRadio(Service):
 		logging.debug('Parsing STATUS_RESPONSE Event')
 		from pprint import pprint
 		pprint(event.payload)
+
+	async def run_disconnected(self, event):
+		"""
+		Event to handle the radio losing its connection (eg, USB port unplugged).
+		Sets an event so the main loop can stop the service immediately.
+		:param event:
+		:return:
+		"""
+		logging.error('Meshcore radio disconnected: %s', event.payload.get('reason', 'unknown'))
+		self._radio_disconnected = True
+		self._disconnected_event.set()
 
 	async def new_contact(self, event):
 		"""
@@ -272,6 +286,9 @@ class MeshcoreRadio(Service):
 
 		# Shutdown the radio
 		self.radio.stop()
+
+		if self.disconnect_subscription:
+			self.radio.unsubscribe(self.disconnect_subscription)
 
 		self.radio = None
 		self.running = False
@@ -594,18 +611,23 @@ class MeshcoreRadio(Service):
 		sf = self.get_radio_spreading_factor()
 		cr = self.get_radio_coding_rate()
 
-		# List of stats which may or may not be available in the current environment
-		maybe_stats = {
-			'battery_mv': await self.get_battery_voltage(),
-			'uptime_secs': await self.get_uptime_seconds(),
-			'queue_len': await self.get_queue_length(),
-			'recv_errors': await self.get_error_count(),
-			'noise_floor': await self.get_noise_floor(),
-			'tx_air_secs': await self.get_tx_air_seconds(),
-			'rx_air_secs': await self.get_rx_air_seconds(),
-			'recv': await self.get_rx_count(),
-			'sent': await self.get_tx_count(),
-		}
+		# List of stats which may or may not be available in the current environment.
+		# Radio stats require a live connection, so skip them when disconnected
+		# (otherwise every command times out and shutdown takes several minutes).
+		if self.radio.is_connected:
+			maybe_stats = {
+				'battery_mv': await self.get_battery_voltage(),
+				'uptime_secs': await self.get_uptime_seconds(),
+				'queue_len': await self.get_queue_length(),
+				'recv_errors': await self.get_error_count(),
+				'noise_floor': await self.get_noise_floor(),
+				'tx_air_secs': await self.get_tx_air_seconds(),
+				'rx_air_secs': await self.get_rx_air_seconds(),
+				'recv': await self.get_rx_count(),
+				'sent': await self.get_tx_count(),
+			}
+		else:
+			maybe_stats = {}
 
 		payload: dict[str, Any] = {
 			'status': status,
@@ -663,6 +685,7 @@ class MeshcoreRadio(Service):
 		self.raw_data_subscription = self.radio.subscribe(EventType.RAW_DATA, self.run_raw_data)
 		self.status_subscription = self.radio.subscribe(EventType.STATUS_RESPONSE, self.run_status)
 		self.contact_subscription = self.radio.subscribe(EventType.NEW_CONTACT, self.new_contact)
+		self.disconnect_subscription = self.radio.subscribe(EventType.DISCONNECTED, self.run_disconnected)
 
 		# Update Peer/Repeater list
 		contacts = await self.radio.commands.get_contacts()
@@ -686,6 +709,16 @@ class MeshcoreRadio(Service):
 		while self.running:
 			now = time.time()
 
+			# Detect the radio being disconnected from its USB port (eg, the
+			# device was unplugged while running).  The DISCONNECTED event sets
+			# the flag immediately; is_connected is a cheap synchronous fallback
+			# in case the event was missed.  Stop the whole daemon so it can be
+			# restarted (it will fail at startup with the usual "not connected"
+			# error if the radio is still missing).
+			if self._radio_disconnected or not self.radio.is_connected:
+				logging.error('Mesh radio disconnected from USB port; stopping service')
+				raise ShutdownRequested
+
 			# Refresh the MQTT auth token before it expires so any reconnect
 			# uses a valid credential.
 			await self._refresh_mqtt_credentials()
@@ -706,4 +739,9 @@ class MeshcoreRadio(Service):
 				await self.radio.commands.send_advert(False)
 				last_local = now
 
-			await asyncio.sleep(60)
+			# Sleep for up to 60 seconds, but wake early if the radio
+			# disconnected so the service can stop promptly.
+			try:
+				await asyncio.wait_for(self._disconnected_event.wait(), 60)
+			except asyncio.TimeoutError:
+				pass
