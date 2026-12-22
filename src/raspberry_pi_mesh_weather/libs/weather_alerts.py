@@ -190,7 +190,7 @@ def get_alerts(latitude, longitude):
 		response = requests.get(
 			url,
 			headers={
-				"User-Agent": "RaspberryPiMeshWeather (https://github.com/BitsNBytes25/Raspberry-Pi-Mesh-Weather)"
+				"User-Agent": "MeshWeather+ (https://github.com/BitsNBytes25/Raspberry-Pi-Mesh-Weather)"
 			}
 		)
 		response.raise_for_status()

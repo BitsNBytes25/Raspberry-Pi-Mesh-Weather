@@ -2,7 +2,6 @@ import asyncio
 import datetime
 import logging
 import time
-import sys
 from typing import Any
 import importlib.metadata
 
@@ -12,13 +11,17 @@ from raspberry_pi_mesh_weather.auth.mqtt_auth_meshcore_jwt_token import MqttAuth
 from raspberry_pi_mesh_weather.auth.mqtt_auth_simple import MqttAuthSimple
 from raspberry_pi_mesh_weather.libs.commands import get_command, resolve_message
 from raspberry_pi_mesh_weather.libs.config import config
-from raspberry_pi_mesh_weather.libs.mesh_contacts import MeshContact, store_contact
+from raspberry_pi_mesh_weather.libs.mesh_contacts import (
+	MeshContact,
+	store_contact, MeshContactType,
+)
 from raspberry_pi_mesh_weather.libs.meshcore_packet import MeshcorePacket
 from raspberry_pi_mesh_weather.libs.mqtt import MqttRunner
-from raspberry_pi_mesh_weather.services.service import Service, ShutdownRequested
+from raspberry_pi_mesh_weather.services.radios.prototype import RadioPrototype
+from raspberry_pi_mesh_weather.services.service import ShutdownRequested
 
 
-class MeshcoreRadio(Service):
+class MeshcoreRadio(RadioPrototype):
 	def __init__(self):
 		super().__init__()
 		self.status_subscription = None
@@ -30,9 +33,10 @@ class MeshcoreRadio(Service):
 		self.disconnect_subscription = None
 		self._radio_disconnected = False
 		self._disconnected_event = asyncio.Event()
-		self.radio = None
+		self.radio: MeshCore | None = None
 		self.weather_channel = 1
 		self.mqtt_connections = None
+		self.ready = False
 
 	async def broadcast(self, text: str):
 		"""
@@ -568,6 +572,51 @@ class MeshcoreRadio(Service):
 		# Data not available
 		return None
 
+	def is_ready(self) -> bool:
+		"""
+		Check if this radio is ready to be utilized
+		:return:
+		"""
+		if not self.radio:
+			return False
+		return self.ready and self.radio.is_connected
+
+	async def get_telemetry(self, target: str | None = None) -> dict:
+		"""
+		Get the full telemetry for either this or a remote radio on the network
+
+		:param target: If a public key is defined, the radio is queried from the LoRa network
+		:return:
+		"""
+		telemetry = {}
+
+		if target and target.upper() == self.get_public_key().upper():
+			# re-map this to "self" so it queries the local hardware instead.
+			target = None
+
+		if not target:
+			# Local telemetry
+			raw = await self.radio.commands.get_self_telemetry()
+			if raw.type == EventType.TELEMETRY_RESPONSE:
+				logging.debug('Retrieved telemetry from local device: %s', raw)
+				for data in raw.payload['lpp']:
+					telemetry[data['type']] = data['value']
+		else:
+			retry = 0
+			raw = None
+			while not raw and retry < 2:
+				retry += 1
+				try:
+					raw = await self.radio.commands.req_telemetry_sync(target, timeout=5)
+					logging.debug('Retrieved telemetry from remote device: %s', raw)
+				except Exception as e:
+					logging.error('Failed to request telemetry from %s: %s', target, e)
+			if raw:
+				for data in raw:
+					telemetry[data['type']] = data['value']
+
+		return telemetry
+
 	async def test(self):
 		contacts = await self.radio.commands.get_contacts()
 		if contacts.type != EventType.ERROR:
@@ -580,7 +629,7 @@ class MeshcoreRadio(Service):
 
 		logging.info('MeshCore: Battery: %s', await self.radio.commands.get_bat())
 		logging.info('MeshCore: Time: %s', await self.radio.commands.get_time())
-		logging.info('MeshCore: Telemetry: %s', await self.radio.commands.get_self_telemetry())
+		logging.info('MeshCore: Telemetry: %s', await self.get_telemetry())
 		logging.info('MeshCore: Tuning: %s', await self.radio.commands.get_tuning())
 		logging.info('MeshCore: Device: %s', await self.radio.commands.send_device_query())
 		logging.info('MeshCore: Stats: %s', await self.radio.commands.get_stats_core())
@@ -595,14 +644,21 @@ class MeshcoreRadio(Service):
 		so update the credentials on the client once the token is close to
 		expiry so any reconnect uses a fresh token.
 		"""
-		for connection in self.mqtt_connections or []:
+		if not self.mqtt_connections:
+			return
+
+		for connection in self.mqtt_connections:
 			if connection.auth is not None and connection.auth.reauth_required():
 				credentials = await connection.auth.get_credentials()
 				if credentials is not None and connection.client is not None:
 					connection.client.username_pw_set(*credentials)
 
 	async def publish_status(self, status: str):
-		"""Publish a status message to all configured status MQTT brokers."""
+		"""
+		Publish a status message to all configured status MQTT brokers.
+		"""
+
+		# @TODO This should be abstracted away from the radio logic
 		if not self.mqtt_connections:
 			return
 
@@ -687,6 +743,13 @@ class MeshcoreRadio(Service):
 		self.contact_subscription = self.radio.subscribe(EventType.NEW_CONTACT, self.new_contact)
 		self.disconnect_subscription = self.radio.subscribe(EventType.DISCONNECTED, self.run_disconnected)
 
+		# Add "self" as a contact, in case it's needed for telemetry
+		self_contact = MeshContact()
+		self_contact.public_key = self.get_public_key()
+		self_contact.name = self.get_name()
+		self_contact.type = MeshContactType.CLIENT
+		store_contact(self_contact)
+
 		# Update Peer/Repeater list
 		contacts = await self.radio.commands.get_contacts()
 		if contacts.type != EventType.ERROR:
@@ -697,6 +760,7 @@ class MeshcoreRadio(Service):
 				store_contact(MeshContact.from_meshcore(contact))
 
 		logging.debug('Mesh Radio Ready!')
+		self.ready = True
 
 		# Send notifications to admin devices to inform them the device has started (or restarted)
 		for target in config.auth_radios:

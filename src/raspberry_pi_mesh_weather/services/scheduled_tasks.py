@@ -24,6 +24,8 @@ from datetime import datetime
 from raspberry_pi_mesh_weather.libs.commands import get_command
 from raspberry_pi_mesh_weather.libs.config import config
 from raspberry_pi_mesh_weather.libs.weather_alerts import get_new_alerts
+from raspberry_pi_mesh_weather.libs.zabbix import zabbix_publish_telemetry, zabbix_is_enabled
+from raspberry_pi_mesh_weather.services.radios.prototype import RadioPrototype
 from raspberry_pi_mesh_weather.services.service import Service
 
 
@@ -36,10 +38,11 @@ class ScheduledTasks(Service):
 	here can work with either MeshCore or Meshtastic unchanged.
 
 	Scheduled jobs: weather alerts (checked every 5 minutes), the daily
-	forecast (6-9 AM and 4-6 PM), and current weather (10 AM-4 PM).  Alerts
-	are checked first each tick so that an alert broadcast takes priority over
-	the other jobs.  This is also the home for any additional jobs
-	(sunrise/sunset, ...).
+	forecast (6-9 AM and 4-6 PM), current weather (10 AM-4 PM), and remote
+	telemetry pulls from configured monitored repeaters (published to MQTT,
+	and to Zabbix if configured, but not the mesh).  Alerts are checked first each tick so that an alert
+	broadcast takes priority over the other jobs.  This is also the home for
+	any additional jobs (sunrise/sunset, ...).
 	"""
 
 	# Timers in seconds
@@ -47,13 +50,14 @@ class ScheduledTasks(Service):
 
 	def __init__(self, sender, clock=None):
 		super().__init__()
-		self.sender = sender  # the mesh radio that transmits the results
+		self.sender: RadioPrototype = sender  # the mesh radio that transmits the results
 		self._clock = clock or datetime.now  # injectable for testing
 
 		self._current_timestamp = self._clock().now().timestamp() # Kept up to date each tick
 		self._last_forecast = 0
 		self._last_current = 0
 		self._last_alert = 0
+		self._last_telemetry = 0
 
 	async def run_daily_forecast(self, interval: int) -> bool:
 		"""
@@ -128,8 +132,49 @@ class ScheduledTasks(Service):
 		self._last_alert = self._current_timestamp
 		return True
 
+	async def run_repeater_telemetry(self, interval: int) -> bool:
+		"""
+		Pull telemetry from each configured monitored repeater and publish it
+		to monitoring systems.
+
+		Limited to run only once per interval.
+		"""
+		if (self._current_timestamp - self._last_telemetry) < interval:
+			# Last telemetry pull was recent, do not spam the network
+			return False
+
+		monitors = []
+		if zabbix_is_enabled():
+			monitors.append('zabbix')
+
+		if len(monitors) == 0:
+			# No monitoring systems configured / enabled, nothing to do.
+			self._last_telemetry = self._current_timestamp
+			return False
+
+		nodes = config.monitored_nodes
+		for node in nodes:
+			if node.public_key == 'self':
+				node.public_key = self.sender.get_public_key().upper()
+
+			telemetry = await self.sender.get_telemetry(node.public_key)
+			if len(telemetry) == 0:
+				logging.warning(f"No telemetry for repeater[{node.public_key}]")
+				continue
+
+			# Send the metrics for this node to the configured systems
+			if 'zabbix' in monitors:
+				await zabbix_publish_telemetry(node.public_key, telemetry)
+
+		self._last_telemetry = self._current_timestamp
+		return True
+
 	async def load(self) -> bool:
 		# The sender (radio) is already loaded by the caller; nothing else to init.
+
+		for task in config.tasks:
+			logging.info(f"Loading scheduled task [{task.name}] to run {task.get_recurrence()}")
+
 		return True
 
 	async def test(self):
@@ -137,6 +182,16 @@ class ScheduledTasks(Service):
 		pass
 
 	async def run(self):
+		# Wait until the radio is available
+		retry = 0
+		while retry < 3 and not self.sender.is_ready():
+			retry += 1
+			await asyncio.sleep(10)
+
+		if not self.sender.is_ready():
+			logging.error('Radio did not become ready within allowed time!  Scheduled tasks disabled')
+			return
+
 		while self.running:
 			now = self._clock()
 			hour = now.hour
@@ -161,5 +216,9 @@ class ScheduledTasks(Service):
 					sent = True
 				if task.name == 'current' and await self.run_current_weather(task.interval):
 					sent = True
+				# Telemetry is pushed to MQTT/Zabbix, not broadcast over the mesh, so it
+				# does not count as a broadcast for this tick.
+				if task.name == 'telemetry':
+					await self.run_repeater_telemetry(task.interval)
 
 			await asyncio.sleep(self.SLEEP_SECONDS)

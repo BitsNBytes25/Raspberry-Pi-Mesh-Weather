@@ -165,6 +165,20 @@ def get_contacts() -> list[MeshContact]:
 	return state.get('contacts', [])
 
 
+def get_contact_by_public_key(public_key: str) -> MeshContact | None:
+	"""
+	Get a contact from the discovered contacts by its public key
+
+	:param public_key: The public key of the contact to look up
+	:return: The matching contact, or None if not found
+	"""
+	contacts = state.get('contacts', [])
+	for contact in contacts:
+		if contact.public_key == public_key:
+			return contact
+	return None
+
+
 def get_repeater_names() -> list[str]:
 	"""
 	Get the names of all repeaters discovered

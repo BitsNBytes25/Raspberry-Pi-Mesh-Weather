@@ -17,6 +17,7 @@ import pytest
 pytest.importorskip('raspberry_pi_mesh_weather.services.radios.meshcore_radio')
 
 from raspberry_pi_mesh_weather.libs.commands import CommandResponseSuccess
+from raspberry_pi_mesh_weather.libs.mesh_contacts import MeshContact
 from raspberry_pi_mesh_weather.services.service import ShutdownRequested
 import raspberry_pi_mesh_weather.services.radios.meshcore_radio as meshcore_radio
 
@@ -149,3 +150,243 @@ async def test_meshcore_run_stops_when_disconnected_event_fired():
 	with pytest.raises(ShutdownRequested):
 		await asyncio.wait_for(radio.run(), timeout=10)
 	await fire_task
+
+
+# --- Remote telemetry -------------------------------------------------------
+
+FULL_PUBLIC_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+
+
+def _radio_for_telemetry():
+	"""Return a MeshcoreRadio with a stubbed radio and empty MQTT connections."""
+	radio = meshcore_radio.MeshcoreRadio()
+	radio.radio = AsyncMock()
+	radio.radio.is_connected = True
+	radio.radio.self_info = {'name': 'Test Radio', 'public_key': FULL_PUBLIC_KEY}
+	radio.mqtt_connections = []
+	return radio
+
+
+def _mqtt_connection(connected=True, usages=('status',), topic=None):
+	"""Return a stubbed MqttRunner-like connection."""
+	runner = Mock()
+	runner.options = Mock()
+	runner.options.usages = list(usages)
+	runner.options.topic = topic
+	runner.connected = connected
+	runner.push_data = Mock(return_value=True)
+	return runner
+
+
+def _contact(public_key, name='Repeater 1'):
+	contact = MeshContact()
+	contact.public_key = public_key
+	contact.name = name
+	return contact
+
+
+@pytest.mark.asyncio
+async def test_get_remote_telemetry_returns_lpp_data(mocker):
+	radio = _radio_for_telemetry()
+	lpp = [{'type': 'temperature', 'value': 21.5}]
+	radio.radio.commands.req_telemetry_sync = AsyncMock(return_value=lpp)
+
+	result = await radio.get_remote_telemetry(FULL_PUBLIC_KEY)
+
+	# LPP stats are reformatted into a simple dict of stat name to value
+	assert result == {'temperature': 21.5}
+	radio.radio.commands.req_telemetry_sync.assert_awaited_once()
+	args, kwargs = radio.radio.commands.req_telemetry_sync.call_args
+	assert args[0] == FULL_PUBLIC_KEY
+	assert kwargs['timeout'] == 5
+
+
+@pytest.mark.asyncio
+async def test_get_remote_telemetry_resolves_prefix_via_contacts(mocker):
+	radio = _radio_for_telemetry()
+	radio.radio.commands.req_telemetry_sync = AsyncMock(return_value=None)
+	contact = _contact(FULL_PUBLIC_KEY)
+	mocker.patch.object(meshcore_radio, 'get_contacts', return_value=[contact])
+
+	await radio.get_remote_telemetry('0123')
+
+	args, _ = radio.radio.commands.req_telemetry_sync.call_args
+	assert args[0] == FULL_PUBLIC_KEY
+
+
+@pytest.mark.asyncio
+async def test_get_remote_telemetry_unknown_prefix_returns_none(mocker):
+	radio = _radio_for_telemetry()
+	radio.radio.commands.req_telemetry_sync = AsyncMock(return_value=None)
+	mocker.patch.object(meshcore_radio, 'get_contacts', return_value=[])
+
+	result = await radio.get_remote_telemetry('0123')
+
+	assert result is None
+	radio.radio.commands.req_telemetry_sync.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_get_remote_telemetry_radio_not_connected_returns_none():
+	radio = _radio_for_telemetry()
+	radio.radio.is_connected = False
+	radio.radio.commands.req_telemetry_sync = AsyncMock(return_value=None)
+
+	result = await radio.get_remote_telemetry(FULL_PUBLIC_KEY)
+
+	assert result is None
+	radio.radio.commands.req_telemetry_sync.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_get_remote_telemetry_exception_returns_none():
+	radio = _radio_for_telemetry()
+	radio.radio.commands.req_telemetry_sync = AsyncMock(side_effect=Exception('timeout'))
+
+	result = await radio.get_remote_telemetry(FULL_PUBLIC_KEY)
+
+	assert result is None
+
+
+@pytest.mark.asyncio
+async def test_publish_remote_telemetry_pushes_to_status_brokers(mocker):
+	radio = _radio_for_telemetry()
+	lpp = [{'type': 'temperature', 'value': 21.5}]
+	radio.radio.commands.req_telemetry_sync = AsyncMock(return_value=lpp)
+	contact = _contact(FULL_PUBLIC_KEY)
+	mocker.patch.object(meshcore_radio, 'get_contact_by_public_key', return_value=contact)
+
+	connection = _mqtt_connection(connected=True, usages=('status',))
+	radio.mqtt_connections = [connection]
+
+	await radio.publish_remote_telemetry(FULL_PUBLIC_KEY)
+
+	connection.push_data.assert_called_once()
+	topic, payload = connection.push_data.call_args.args
+	assert topic == 'meshcore/{IATA}/{PUBLIC_KEY}/status'
+	assert payload['status'] == 'telemetry'
+	assert payload['origin'] == 'Repeater 1'
+	assert payload['origin_id'] == FULL_PUBLIC_KEY.upper()
+	assert payload['telemetry'] == {'temperature': 21.5}
+	assert isinstance(payload['timestamp'], str)
+
+
+@pytest.mark.asyncio
+async def test_publish_remote_telemetry_uses_configured_topic():
+	radio = _radio_for_telemetry()
+	radio.radio.commands.req_telemetry_sync = AsyncMock(return_value=[{'type': 'temperature', 'value': 21.5}])
+
+	connection = _mqtt_connection(connected=True, usages=('status',), topic='custom/topic')
+	radio.mqtt_connections = [connection]
+
+	await radio.publish_remote_telemetry(FULL_PUBLIC_KEY)
+
+	topic, _ = connection.push_data.call_args.args
+	assert topic == 'custom/topic'
+
+
+@pytest.mark.asyncio
+async def test_publish_remote_telemetry_no_response_does_not_push():
+	radio = _radio_for_telemetry()
+	radio.radio.commands.req_telemetry_sync = AsyncMock(return_value=None)
+
+	connection = _mqtt_connection(connected=True, usages=('status',))
+	radio.mqtt_connections = [connection]
+
+	await radio.publish_remote_telemetry(FULL_PUBLIC_KEY)
+
+	connection.push_data.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_publish_remote_telemetry_non_status_brokers_ignored():
+	radio = _radio_for_telemetry()
+	radio.radio.commands.req_telemetry_sync = AsyncMock(return_value=[{'type': 'temperature', 'value': 21.5}])
+
+	connection = _mqtt_connection(connected=True, usages=('packets',))
+	radio.mqtt_connections = [connection]
+
+	await radio.publish_remote_telemetry(FULL_PUBLIC_KEY)
+
+	connection.push_data.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_publish_remote_telemetry_disconnected_broker_ignored():
+	radio = _radio_for_telemetry()
+	radio.radio.commands.req_telemetry_sync = AsyncMock(return_value=[{'type': 'temperature', 'value': 21.5}])
+
+	connection = _mqtt_connection(connected=False, usages=('status',))
+	radio.mqtt_connections = [connection]
+
+	await radio.publish_remote_telemetry(FULL_PUBLIC_KEY)
+
+	connection.push_data.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_publish_remote_telemetry_pushes_to_zabbix_when_configured(mocker):
+	radio = _radio_for_telemetry()
+	lpp = [{'type': 'voltage', 'value': 4.156}, {'type': 'temperature', 'value': 21.5}]
+	radio.radio.commands.req_telemetry_sync = AsyncMock(return_value=lpp)
+	contact = _contact(FULL_PUBLIC_KEY)
+	mocker.patch.object(meshcore_radio, 'get_contact_by_public_key', return_value=contact)
+
+	connection = _mqtt_connection(connected=True, usages=('status',))
+	radio.mqtt_connections = [connection]
+	radio.zabbix = Mock()
+
+	await radio.publish_remote_telemetry(FULL_PUBLIC_KEY)
+
+	radio.zabbix.push.assert_called_once_with(
+		FULL_PUBLIC_KEY.upper(),
+		{'battery_mv': 4156, 'temperature': 21.5}
+	)
+	connection.push_data.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_publish_remote_telemetry_pushes_to_zabbix_without_mqtt(mocker):
+	radio = _radio_for_telemetry()
+	lpp = [{'type': 'voltage', 'value': 4.156}]
+	radio.radio.commands.req_telemetry_sync = AsyncMock(return_value=lpp)
+
+	# No MQTT brokers configured; the Zabbix push must still happen
+	radio.mqtt_connections = []
+	radio.zabbix = Mock()
+
+	await radio.publish_remote_telemetry(FULL_PUBLIC_KEY)
+
+	radio.zabbix.push.assert_called_once_with(
+		FULL_PUBLIC_KEY.upper(),
+		{'battery_mv': 4156}
+	)
+
+
+@pytest.mark.asyncio
+async def test_publish_remote_telemetry_does_not_push_to_zabbix_when_disabled():
+	radio = _radio_for_telemetry()
+	lpp = [{'type': 'voltage', 'value': 4.156}]
+	radio.radio.commands.req_telemetry_sync = AsyncMock(return_value=lpp)
+
+	connection = _mqtt_connection(connected=True, usages=('status',))
+	radio.mqtt_connections = [connection]
+	radio.zabbix = None
+
+	await radio.publish_remote_telemetry(FULL_PUBLIC_KEY)
+
+	assert radio.zabbix is None
+	connection.push_data.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_publish_remote_telemetry_no_response_does_not_push_to_zabbix():
+	radio = _radio_for_telemetry()
+	radio.radio.commands.req_telemetry_sync = AsyncMock(return_value=None)
+
+	radio.mqtt_connections = []
+	radio.zabbix = Mock()
+
+	await radio.publish_remote_telemetry(FULL_PUBLIC_KEY)
+
+	radio.zabbix.push.assert_not_called()

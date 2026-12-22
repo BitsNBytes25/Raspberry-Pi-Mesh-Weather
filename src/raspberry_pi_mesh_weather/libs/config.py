@@ -141,6 +141,27 @@ class HomeAssistantConfig:
 
 
 @dataclass
+class ZabbixConfig:
+	"""
+	Configuration for pushing repeater telemetry to Zabbix via the JSON API.
+
+	Enabled when both `url` and `api_key` are set.  Host names must match the
+	radio's public key, and item keys must match the telemetry stat names (eg.
+	`battery_mv`).  Missing hosts or items are skipped rather than pushed.
+	"""
+	url: str = ''
+	api_key: str | None = None
+	timeout: int = 10
+	autocreate: bool = False
+	templates: list[str] | None = None
+	groups: list[str] | None = None
+
+	@property
+	def enabled(self) -> bool:
+		return bool(self.url and self.api_key)
+
+
+@dataclass
 class MqttConfig:
 	host: str = ''
 	port: int | None = None
@@ -167,6 +188,15 @@ class MqttConfig:
 
 
 @dataclass
+class MonitoredNodeConfig:
+	"""
+	A remote repeater whose telemetry should be pulled on a schedule and
+	published to monitoring systems
+	"""
+	public_key: str = ''
+
+
+@dataclass
 class TaskConfig:
 	name: str = ''
 	start: int = 0
@@ -180,6 +210,30 @@ class TaskConfig:
 		:return:
 		"""
 		return self.start <= hour <= self.end
+
+	def get_recurrence(self) -> str:
+		"""
+		Get the recurrence of this task as a human-readable string.
+		:return:
+		"""
+		between = ''
+		if self.start >= 0 and self.end < 24:
+			between = f"between {self.start : 02d} and {self.end : 02d}"
+
+		tick = ''
+		if self.interval <= 60:
+			tick = 'every tick'
+		elif self.interval < 3600:
+			tick = 'every %.0f minutes' % (self.interval / 60)
+		else:
+			tick = 'every %.0f hours' % (self.interval / 3600)
+
+		if between and tick:
+			return f"{tick} {between}"
+		elif between:
+			return between
+		else:
+			return tick
 
 
 @dataclass
@@ -289,10 +343,12 @@ class Config:
 	weather: WeatherConfig
 	general: GeneralConfig
 	home_assistant: HomeAssistantConfig
+	zabbix: ZabbixConfig
 	auth_radios: list[str]
 	mqtt: list[MqttConfig]
 	commands: CommandsConfig
 	tasks: list[TaskConfig]
+	monitored_nodes: list[MonitoredNodeConfig]
 
 	@classmethod
 	def load(cls, config_path: Path):
@@ -364,6 +420,11 @@ class Config:
 			# support pulling from the legacy config option
 			general.label = location.label
 
+		monitored_nodes = []
+		if 'monitored_nodes' in raw_data and isinstance(raw_data['monitored_nodes'], list):
+			for repeater in raw_data['monitored_nodes']:
+				monitored_nodes.append(MonitoredNodeConfig(**repeater))
+
 		return cls(
 			display=DisplayConfig(**raw_data.get('display', {})),
 			radio=RadioConfig(**raw_data.get('radio', {})),
@@ -373,10 +434,12 @@ class Config:
 			weather=WeatherConfig(**raw_data.get('weather', {})),
 			general=general,
 			home_assistant=HomeAssistantConfig(**raw_data.get('home_assistant', {})),
+			zabbix=ZabbixConfig(**raw_data.get('zabbix', {})),
 			auth_radios=raw_data.get('auth_radios', []),
 			mqtt=mqtts,
 			commands=CommandsConfig(raw_data.get('commands', {})),
-			tasks=tasks
+			tasks=tasks,
+			monitored_nodes=monitored_nodes
 		)
 
 

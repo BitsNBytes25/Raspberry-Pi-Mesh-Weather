@@ -2,12 +2,14 @@ from datetime import datetime, timedelta
 
 import asyncio
 import unittest.mock as umock
+from unittest.mock import Mock
 
 from raspberry_pi_mesh_weather.libs.commands.handler import (
 	CommandResponseError,
 	CommandResponseNoData,
 	CommandResponseSuccess,
 )
+from raspberry_pi_mesh_weather.libs.config import TaskConfig
 from raspberry_pi_mesh_weather.services.scheduled_tasks import ScheduledTasks
 import raspberry_pi_mesh_weather.services.scheduled_tasks as scheduled_tasks
 
@@ -22,6 +24,17 @@ class FakeSender:
 
 	async def broadcast(self, text):
 		self.sent.append(text)
+
+
+class FakeSenderWithTelemetry(FakeSender):
+	"""FakeSender that also supports remote telemetry publishing."""
+
+	def __init__(self):
+		super().__init__()
+		self.published = []
+
+	async def publish_remote_telemetry(self, public_key):
+		self.published.append(public_key)
 
 
 class FakeClock:
@@ -364,6 +377,100 @@ def test_run_alert_retries_next_due_tick(mocker):
 	# Tick one alert fails and nothing else is sent; the retry on the next
 	# due tick (past the 5-minute window) succeeds.
 	assert sender.sent == ['ALERT  Tornado Warning']
+
+
+# --- run_repeater_telemetry ---------------------------------------------------
+
+
+def _patch_monitored_repeaters(mocker, repeaters):
+	config = mocker.patch.object(scheduled_tasks, 'config')
+	config.monitored_repeaters = [Mock(public_key=pk) for pk in repeaters]
+	return config
+
+
+def test_run_repeater_telemetry_publishes_to_all_repeaters(mocker):
+	sender = FakeSenderWithTelemetry()
+	svc = ScheduledTasks(sender)
+	_patch_monitored_repeaters(mocker, ['key1', 'key2'])
+
+	result = asyncio.run(svc.run_repeater_telemetry(100))
+
+	assert result is True
+	assert sender.published == ['key1', 'key2']
+	assert sender.sent == []
+
+
+def test_run_repeater_telemetry_no_repeaters_configured(mocker):
+	sender = FakeSenderWithTelemetry()
+	svc = ScheduledTasks(sender)
+	_patch_monitored_repeaters(mocker, [])
+
+	result = asyncio.run(svc.run_repeater_telemetry(100))
+
+	assert result is False
+	assert sender.published == []
+
+
+def test_run_repeater_telemetry_sender_without_support(mocker):
+	# Meshtastic radios have no remote telemetry request; the task must be a
+	# no-op rather than error.
+	sender = FakeSender()
+	svc = ScheduledTasks(sender)
+	_patch_monitored_repeaters(mocker, ['key1'])
+
+	result = asyncio.run(svc.run_repeater_telemetry(100))
+
+	assert result is False
+
+
+def test_run_repeater_telemetry_gates_repeat_checks_within_interval(mocker):
+	sender = FakeSenderWithTelemetry()
+	svc = ScheduledTasks(sender)
+	_patch_monitored_repeaters(mocker, ['key1'])
+
+	asyncio.run(svc.run_repeater_telemetry(100))
+	# Second check in the same tick is within the window.
+	asyncio.run(svc.run_repeater_telemetry(100))
+
+	assert sender.published == ['key1']
+
+
+def test_run_repeater_telemetry_runs_again_after_interval(mocker):
+	sender = FakeSenderWithTelemetry()
+	svc = ScheduledTasks(sender)
+	_patch_monitored_repeaters(mocker, ['key1'])
+
+	asyncio.run(svc.run_repeater_telemetry(100))
+	# Advance the tick clock past the 1-hour window.
+	svc._current_timestamp += 3601
+	asyncio.run(svc.run_repeater_telemetry(100))
+
+	assert sender.published == ['key1', 'key1']
+
+
+def test_run_telemetry_does_not_block_broadcast_same_tick(mocker):
+	sender = FakeSenderWithTelemetry()
+	base = datetime(2026, 11, 14)
+	clock = FakeClock([
+		base + timedelta(hours=12),
+	])
+	svc = ScheduledTasks(sender, clock=clock)
+	patch_command_by_name(mocker, {
+		'all': [CommandResponseSuccess(message='W')],
+	})
+	config = mocker.patch.object(scheduled_tasks, 'config')
+	config.monitored_repeaters = [Mock(public_key='key1')]
+	config.tasks = [
+		TaskConfig(name='telemetry', start=0, end=24, interval=3600),
+		TaskConfig(name='current', start=10, end=15, interval=3600),
+	]
+
+	run_loop(svc, 1)
+
+	# Telemetry goes to MQTT and does not consume the tick's broadcast slot,
+	# so the in-window current weather still broadcasts.
+	assert sender.published == ['key1']
+	assert sender.sent == ['W']
 
 
 if __name__ == '__main__':

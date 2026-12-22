@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - The MeshCore radio now detects when it is disconnected from its USB port while running and stops the service (the daemon then exits, so systemd can restart it; startup already fails cleanly if the radio is still missing).  Detection uses the library's `DISCONNECTED` event for immediate notification, with a cheap synchronous `is_connected` check as a fallback each loop.
+- Telemetry from remote repeaters can now be pulled on a schedule and published to MQTT servers.  Add repeaters to the new `monitored_repeaters` config section (by public key or key prefix) and enable the `telemetry` task; the MeshCore radio requests each repeater's telemetry over the mesh (`req_telemetry_sync`) and publishes it to brokers configured with the `status` usage, using the same payload shape as the local status telemetry so the `origin`/`origin_id` fields identify which node the data came from.
+- Repeater telemetry can now also be pushed to Zabbix via the JSON API (no agent needed on this Pi or any repeater).  Enabled by setting the `url` and `api_key` in the new optional `zabbix` config section; hosts are looked up by name (the repeater's public key) and item IDs resolved dynamically by item key (the telemetry stat name, e.g. `battery_mv`), so no manual item ID management is required.  Repeater telemetry for hosts or items that don't exist in Zabbix is skipped rather than pushed.
 
 ## [2.3.0] - 2026-12-08
 

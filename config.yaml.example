@@ -119,6 +119,26 @@ home_assistant:
   url: ""
   token: ""
 
+# Zabbix (optional)
+#
+# Push telemetry from monitored repeaters (see the "telemetry" task) to
+# Zabbix via the JSON API. Enabled when both `url` and `api_key` are set;
+# no Zabbix agent is needed on this Pi or on the repeaters.
+#
+# Each repeater must exist as a Zabbix host named after its public key, and
+# each telemetry stat (e.g. `battery_mv`, `temperature`) should be an item
+# on that host with a matching item key. Missing hosts or items are skipped.
+# The API key is created under Administration > API users in the Zabbix UI.
+zabbix:
+  url: ""
+  api_key: ""
+  timeout: 10
+  autocreate: true
+  templates:
+    - MeshCore by eVAL
+  groups:
+    - "Some Host Group"
+
 
 # Command Resolver (optional)
 #
@@ -186,6 +206,16 @@ mqtt:
   #  username: "username"
   #  password: "password"
   #  usage: packets
+
+# Monitored Repeaters
+#
+# Remote repeaters whose telemetry is pulled from the mesh on a schedule (see
+# the "telemetry" task) and published to monitoring systems.
+#
+# The public key may be the full 64-character hex key, or a prefix that can be
+# resolved against known nodes.
+monitored_nodes:
+  #- public_key: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
 
 
 commands:
@@ -298,6 +328,12 @@ tasks:
     start: 10
     end: 15
     interval: 3600
+
+  # Enable telemetry pulls from monitored nodes (published to monitoring systems), twice an hour
+  # - name: telemetry
+  #   start: 0
+  #   end: 24
+  #   interval: 1800
 
   # Enable hourly forecast in the evening, once an hour
   - name: forecast
