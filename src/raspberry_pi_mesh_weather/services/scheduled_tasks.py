@@ -159,7 +159,7 @@ class ScheduledTasks(Service):
 
 			telemetry = await self.sender.get_telemetry(node.public_key)
 			if len(telemetry) == 0:
-				logging.warning(f"No telemetry for repeater[{node.public_key}]")
+				logging.warning(f"No telemetry for repeater [{node.public_key}]")
 				continue
 
 			# Send the metrics for this node to the configured systems

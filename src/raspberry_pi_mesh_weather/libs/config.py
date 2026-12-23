@@ -194,6 +194,7 @@ class MonitoredNodeConfig:
 	published to monitoring systems
 	"""
 	public_key: str = ''
+	password: str = ''
 
 
 @dataclass

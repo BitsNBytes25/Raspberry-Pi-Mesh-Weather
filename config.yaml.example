@@ -216,6 +216,7 @@ mqtt:
 # resolved against known nodes.
 monitored_nodes:
   #- public_key: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+  #  password: password123
 
 
 commands:

@@ -746,7 +746,7 @@ class MeshcoreRadio(RadioPrototype):
 		# Add "self" as a contact, in case it's needed for telemetry
 		self_contact = MeshContact()
 		self_contact.public_key = self.get_public_key()
-		self_contact.name = self.get_name()
+		self_contact.name = self.get_public_name()
 		self_contact.type = MeshContactType.CLIENT
 		store_contact(self_contact)
 
@@ -758,6 +758,15 @@ class MeshcoreRadio(RadioPrototype):
 				# Convert this to a standardized Contact (so it works on both MT and MC)
 				# and save to the persistent state
 				store_contact(MeshContact.from_meshcore(contact))
+
+		# Authenticate to any managed node
+		for node in config.managed_nodes:
+			if node.password:
+				login = await self.radio.commands.send_login(node.public_key, node.password)
+				if login.type == EventType.ERROR:
+					logging.warning('Unable to connect to node %s, invalid password or out of range', node.public_key)
+				else:
+					logging.info('Established admin connection to node %s', node.public_key)
 
 		logging.debug('Mesh Radio Ready!')
 		self.ready = True
