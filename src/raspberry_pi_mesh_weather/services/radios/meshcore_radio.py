@@ -599,6 +599,7 @@ class MeshcoreRadio(RadioPrototype):
 		* last_snr
 		* rx_airtime
 		* recv_errors
+		* bat
 
 		:param target:
 		:return:
@@ -723,6 +724,7 @@ class MeshcoreRadio(RadioPrototype):
 		logging.info('MeshCore: Self Info: %s', self.radio.self_info)
 
 		#t = '9c234dde73b5153257eed104e321ba89bfc1f2152e7f8091872efbe22f47acd9'
+		#logging.info('remote req_telemetry_sync: %s', await self.radio.commands.req_telemetry_sync(t))
 		#logging.info('remote req_status_sync: %s', await self.radio.commands.req_status_sync(t))
 		#logging.info('remote req_basic_sync: %s', await self.radio.commands.req_basic_sync(t))
 		# logging.info('remote req_mma_sync: %s', await self.radio.commands.req_mma_sync(t))
