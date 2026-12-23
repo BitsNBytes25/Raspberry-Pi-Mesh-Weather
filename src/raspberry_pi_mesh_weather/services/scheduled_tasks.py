@@ -158,13 +158,17 @@ class ScheduledTasks(Service):
 				node.public_key = self.sender.get_public_key().upper()
 
 			telemetry = await self.sender.get_telemetry(node.public_key)
-			if len(telemetry) == 0:
-				logging.warning(f"No telemetry for repeater [{node.public_key}]")
+			stats = await self.sender.get_stats(node.public_key)
+
+			if len(telemetry) == 0 and len(stats) == 0:
+				logging.warning(f"No telemetry or stats for node [{node.public_key}]")
 				continue
+
+			merged = telemetry | stats
 
 			# Send the metrics for this node to the configured systems
 			if 'zabbix' in monitors:
-				await zabbix_publish_telemetry(node.public_key, telemetry)
+				await zabbix_publish_telemetry(node.public_key, merged)
 
 		self._last_telemetry = self._current_timestamp
 		return True

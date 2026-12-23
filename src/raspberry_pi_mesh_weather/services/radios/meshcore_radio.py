@@ -581,6 +581,88 @@ class MeshcoreRadio(RadioPrototype):
 			return False
 		return self.ready and self.radio.is_connected
 
+	async def get_stats(self, target: str | None = None) -> dict:
+		"""
+		Get the packet, RX, and TX status for the requested radio
+
+		Keys returned match that of req_status_sync:
+
+		* tx_queue_len
+		* noise_floor
+		* last_rssi
+		* airtime
+		* uptime
+		* sent_flood
+		* sent_direct
+		* recv_flood
+		* recv_direct
+		* last_snr
+		* rx_airtime
+		* recv_errors
+
+		:param target:
+		:return:
+		"""
+
+		if target and target.upper() == self.get_public_key().upper():
+			# re-map this to "self" so it queries the local hardware instead.
+			target = None
+
+		if target and target == 'self':
+			target = None
+
+		if not target:
+			# Local stats
+			stats = {}
+			raw = await self.radio.commands.get_stats_core()
+			if raw.type == EventType.STATS_CORE:
+				logging.debug('Retrieved core stats from local device: %s', raw)
+				if 'uptime_secs' in raw.payload:
+					stats['uptime'] = raw.payload['uptime_secs']
+				if 'errors' in raw.payload:
+					stats['recv_errors'] = raw.payload['errors']
+				if 'queue_len' in raw.payload:
+					stats['tx_queue_len'] = raw.payload['queue_len']
+
+			raw = await self.radio.commands.get_stats_radio()
+			if raw.type == EventType.STATS_RADIO:
+				logging.debug('Retrieved radio stats from local device: %s', raw)
+				if 'noise_floor' in raw.payload:
+					stats['noise_floor'] = raw.payload['noise_floor']
+				if 'last_rssi' in raw.payload:
+					stats['last_rssi'] = raw.payload['last_rssi']
+				if 'last_snr' in raw.payload:
+					stats['last_snr'] = raw.payload['last_snr']
+				if 'tx_air_secs' in raw.payload:
+					stats['airtime'] = raw.payload['tx_air_secs']
+				if 'rx_air_secs' in raw.payload:
+					stats['rx_airtime'] = raw.payload['rx_air_secs']
+
+			raw = await self.radio.commands.get_stats_packets()
+			if raw.type == EventType.STATS_PACKETS:
+				logging.debug('Retrieved packet stats from local device: %s', raw)
+				if 'flood_tx' in raw.payload:
+					stats['sent_flood'] = raw.payload['flood_tx']
+				if 'direct_tx' in raw.payload:
+					stats['sent_direct'] = raw.payload['direct_tx']
+				if 'flood_rx' in raw.payload:
+					stats['recv_flood'] = raw.payload['flood_rx']
+				if 'direct_rx' in raw.payload:
+					stats['recv_direct'] = raw.payload['direct_rx']
+
+			return stats
+		else:
+			retry = 0
+			stats = None
+			while not stats and retry < 2:
+				retry += 1
+				try:
+					stats = await self.radio.commands.req_status_sync(target, timeout=5)
+					logging.debug('Retrieved status from remote device: %s', stats)
+				except Exception as e:
+					logging.error('Failed to request status from %s: %s', target, e)
+			return stats or {}
+
 	async def get_telemetry(self, target: str | None = None) -> dict:
 		"""
 		Get the full telemetry for either this or a remote radio on the network
@@ -592,6 +674,9 @@ class MeshcoreRadio(RadioPrototype):
 
 		if target and target.upper() == self.get_public_key().upper():
 			# re-map this to "self" so it queries the local hardware instead.
+			target = None
+
+		if target and target == 'self':
 			target = None
 
 		if not target:
@@ -635,7 +720,16 @@ class MeshcoreRadio(RadioPrototype):
 		logging.info('MeshCore: Stats: %s', await self.radio.commands.get_stats_core())
 		logging.info('MeshCore: Radio Stats: %s', await self.radio.commands.get_stats_radio())
 		logging.info('MeshCore: Packets: %s', await self.radio.commands.get_stats_packets())
-		logging.info(self.radio.self_info)
+		logging.info('MeshCore: Self Info: %s', self.radio.self_info)
+
+		#t = '9c234dde73b5153257eed104e321ba89bfc1f2152e7f8091872efbe22f47acd9'
+		#logging.info('remote req_status_sync: %s', await self.radio.commands.req_status_sync(t))
+		#logging.info('remote req_basic_sync: %s', await self.radio.commands.req_basic_sync(t))
+		# logging.info('remote req_mma_sync: %s', await self.radio.commands.req_mma_sync(t))
+		#logging.info('remote req_neighbours_sync: %s', await self.radio.commands.req_neighbours_sync(t))
+		#logging.info('remote req_regions_sync: %s', await self.radio.commands.req_regions_sync(t))
+		#logging.info('remote req_owner_sync: %s', await self.radio.commands.req_owner_sync(t))
+
 
 	async def _refresh_mqtt_credentials(self):
 		"""Refresh MQTT auth credentials when the token is about to expire.
@@ -762,7 +856,7 @@ class MeshcoreRadio(RadioPrototype):
 		# Authenticate to any managed node
 		for node in config.monitored_nodes:
 			if node.password:
-				login = await self.radio.commands.send_login(node.public_key, node.password)
+				login = await self.radio.commands.send_login_sync(node.public_key, node.password)
 				if login.type == EventType.ERROR:
 					logging.warning('Unable to connect to node %s, invalid password or out of range', node.public_key)
 				else:

@@ -25,6 +25,15 @@ class RadioPrototype(Service):
 		"""
 		pass
 
+	async def get_stats(self, target: str | None = None) -> dict:
+		"""
+		Get the packet, RX, and TX status for the requested radio
+
+		:param target:
+		:return:
+		"""
+		pass
+
 	def is_ready(self) -> bool:
 		"""
 		Check if this radio is ready to be utilized

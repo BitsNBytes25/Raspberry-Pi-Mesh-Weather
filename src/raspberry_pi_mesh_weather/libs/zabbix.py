@@ -224,7 +224,10 @@ class Zabbix:
 				items_cache[item['key_']] = item['itemid']
 
 			state.set(f"zabbix_items_{host_id}", items_cache)
-		return items_cache[key] or None
+		try:
+			return items_cache[key]
+		except KeyError:
+			return None
 
 	def push(self, contact: MeshContact, stats: dict[str, Any]) -> bool:
 		"""
@@ -243,12 +246,30 @@ class Zabbix:
 			return False
 
 		values = []
+		key_map = {
+			'battery': 'meshcore.battery.voltage',
+			'voltage': 'meshcore.battery.voltage',
+			'temperature': 'meshcore.system.temperature',
+			'uptime': 'meshcore.system.uptime',
+			'tx_queue_len': 'meshcore.tx.queue_len',
+			'airtime': 'meshcore.tx.airtime',
+			'rx_airtime': 'meshcore.rx.airtime',
+			'sent_flood': 'meshcore.tx.flood',
+			'recv_flood': 'meshcore.rx.flood',
+			'sent_direct': 'meshcore.tx.direct',
+			'recv_direct': 'meshcore.rx.direct',
+			'recv_errors': 'meshcore.rx.errors',
+			'last_snr': 'meshcore.radio.last_snr',
+			'last_rssi': 'meshcore.radio.last_rssi',
+			'noise_floor': 'meshcore.radio.noise_floor',
+		}
+		key_skips = ['bat', 'nb_recv', 'nb_sent', 'full_evts', 'pubkey_pre', 'direct_dups', 'flood_dups']
 		for key, value in stats.items():
 			# Map the inbound Meshcore telemetry key to a Zabbix compatible version
-			if key == 'battery' or key == 'voltage':
-				key = 'meshcore.battery.voltage'
-			elif key == 'temperature':
-				key = 'meshcore.system.temperature'
+			if key in key_map:
+				key = key_map[key]
+			elif key in key_skips:
+				continue
 			else:
 				# Skip unknown / unsupported keys
 				logging.debug('Zabbix: Skipping unknown telemetry stat %s', key)
