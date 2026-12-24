@@ -17,6 +17,7 @@ from raspberry_pi_mesh_weather.libs.mesh_contacts import (
 )
 from raspberry_pi_mesh_weather.libs.meshcore_packet import MeshcorePacket
 from raspberry_pi_mesh_weather.libs.mqtt import MqttRunner
+from raspberry_pi_mesh_weather.libs.system_state import state
 from raspberry_pi_mesh_weather.services.radios.prototype import RadioPrototype
 from raspberry_pi_mesh_weather.services.service import ShutdownRequested
 
@@ -73,10 +74,6 @@ class MeshcoreRadio(RadioPrototype):
 
 		else:
 			logging.debug(f"Ignored message on channel {channel}: {text}")
-
-	def run_event(self, event):
-		from pprint import pprint
-		pprint(event)
 
 	async def run_direct_message(self, event):
 		"""
@@ -360,22 +357,46 @@ class MeshcoreRadio(RadioPrototype):
 		"""
 		return self.radio.self_info.get('radio_cr', 0)
 
-	async def get_battery_voltage(self) -> int | None:
+	async def get_battery_voltage(self, target: str | None = None) -> float | None:
 		"""
-		Get the battery voltage for this radio, in mV
-		:return: eg 4156 means battery is 4.156V
+		Get the battery voltage for this radio, in V
+		:param target: Target node to query
+		:return: eg 4.156
 		"""
-		dev_bat = await self.radio.commands.get_bat()
-		if dev_bat.type == EventType.BATTERY:
-			return dev_bat.payload.get('level', None)
-		else:
-			# Try telemetry instead
-			dev_tel = await self.radio.commands.get_self_telemetry()
-			data = dev_tel.payload.get('lpp', [])
-			for d in data:
-				if d['type'] == 'voltage':
-					return int(float(d['value']) * 1000)
-		# Data not available
+		# The most accurate reporting would be from stats / status.
+		stats = await self.get_stats(target)
+		if stats and 'bat' in stats:
+			# 'bat' here is in mV, so convert up to volts
+			return stats['bat'] / 1000
+
+		# Telemetry will have voltage, less accurate of a measurement
+		telemetry = await self.get_telemetry(target)
+		if telemetry and 'voltage' in telemetry:
+			# 'voltage' here will be in volts
+			return telemetry['voltage']
+
+		return None
+
+	async def get_system_temperature(self, target: str | None = None) -> float | None:
+		"""
+		Get the system temperature for the requested radio, in C
+		:param target:
+		:return:
+		"""
+		telemetry = await self.get_telemetry(target)
+		if telemetry and 'temperature' in telemetry:
+			return telemetry['temperature']
+		return None
+
+	async def get_system_uptime(self, target: str | None = None) -> int | None:
+		"""
+		Get the system uptime (in seconds since last boot) of the target node
+		:param target:
+		:return:
+		"""
+		stats = await self.get_stats(target)
+		if stats and 'uptime' in stats:
+			return stats['uptime']
 		return None
 
 	async def get_filesystem_total(self) -> int:
@@ -418,158 +439,134 @@ class MeshcoreRadio(RadioPrototype):
 		res = await self.radio.commands.send_device_query()
 		return res.payload.get('ver', None)
 
-	async def get_uptime_seconds(self) -> int | None:
-		"""
-		Get the uptime seconds for this radio
-		:return: eg 221122
-		"""
-		dev_stats = await self.radio.commands.get_stats_core()
-		if dev_stats.type == EventType.STATS_CORE:
-			return dev_stats.payload.get('uptime_secs', None)
-		# Data not available
-		return None
-
-	async def get_queue_length(self) -> int | None:
+	async def get_queue_length(self, target: str | None = None) -> int | None:
 		"""
 		Get the queue length for this radio
 		:return: eg 42
 		"""
-		dev_stats = await self.radio.commands.get_stats_core()
-		if dev_stats.type == EventType.STATS_CORE:
-			return dev_stats.payload.get('queue_len', None)
-		# Data not available
+		stats = await self.get_stats(target)
+		if stats and 'tx_queue_len' in stats:
+			return stats['tx_queue_len']
 		return None
 
-	async def get_noise_floor(self) -> int | None:
+	async def get_noise_floor(self, target: str | None = None) -> int | None:
 		"""
 		Get the noise floor for this radio
 		:return: eg -82
 		"""
-		dev_stats = await self.radio.commands.get_stats_radio()
-		if dev_stats.type == EventType.STATS_RADIO:
-			return dev_stats.payload.get('noise_floor', None)
-		# Data not available
+		stats = await self.get_stats(target)
+		if stats and 'noise_floor' in stats:
+			return stats['noise_floor']
 		return None
 
-	async def get_last_rssi(self) -> int | None:
+	async def get_last_rssi(self, target: str | None = None) -> int | None:
 		"""
 		Get the last rssi for this radio
 		:return: eg -12
 		"""
-		dev_stats = await self.radio.commands.get_stats_radio()
-		if dev_stats.type == EventType.STATS_RADIO:
-			return dev_stats.payload.get('last_rssi', None)
-		# Data not available
+		stats = await self.get_stats(target)
+		if stats and 'last_rssi' in stats:
+			return stats['last_rssi']
 		return None
 
-	async def get_last_snr(self) -> float | None:
+	async def get_last_snr(self, target: str | None = None) -> float | None:
 		"""
 		Get the last SNR for this radio
 		:return: eg 12.0
 		"""
-		dev_stats = await self.radio.commands.get_stats_radio()
-		if dev_stats.type == EventType.STATS_RADIO:
-			return dev_stats.payload.get('last_snr', None)
-		# Data not available
+		stats = await self.get_stats(target)
+		if stats and 'last_snr' in stats:
+			return stats['last_snr']
 		return None
 
-	async def get_tx_air_seconds(self) -> int | None:
+	async def get_tx_air_seconds(self, target: str | None = None) -> int | None:
 		"""
 		Get the number of seconds spent in transmitting
 		:return: eg 17
 		"""
-		dev_stats = await self.radio.commands.get_stats_radio()
-		if dev_stats.type == EventType.STATS_RADIO:
-			return dev_stats.payload.get('tx_air_secs', None)
-		# Data not available
+		stats = await self.get_stats(target)
+		if stats and 'airtime' in stats:
+			return stats['airtime']
 		return None
 
-	async def get_rx_air_seconds(self) -> int | None:
+	async def get_rx_air_seconds(self, target: str | None = None) -> int | None:
 		"""
 		Get the number of seconds spent in receiving
 		:return: eg 17
 		"""
-		dev_stats = await self.radio.commands.get_stats_radio()
-		if dev_stats.type == EventType.STATS_RADIO:
-			return dev_stats.payload.get('rx_air_secs', None)
-		# Data not available
+		stats = await self.get_stats(target)
+		if stats and 'rx_airtime' in stats:
+			return stats['rx_airtime']
 		return None
 
-	async def get_error_count(self) -> int | None:
+	async def get_error_count(self, target: str | None = None) -> int | None:
 		"""
 		Get the RX error count for this radio
 		:return: eg 12
 		"""
-		dev_stats = await self.radio.commands.get_stats_packets()
-		if dev_stats.type == EventType.STATS_PACKETS:
-			return dev_stats.payload.get('recv_errors', None)
-		# Data not available
+		stats = await self.get_stats(target)
+		if stats and 'recv_errors' in stats:
+			return stats['recv_errors']
 		return None
 
-	async def get_rx_count(self) -> int | None:
+	async def get_rx_count(self, target: str | None = None) -> int | None:
 		"""
 		Get the total RX count for this radio
 		:return: eg 12
 		"""
-		dev_stats = await self.radio.commands.get_stats_packets()
-		if dev_stats.type == EventType.STATS_PACKETS:
-			return dev_stats.payload.get('recv', None)
-		# Data not available
+		stats = await self.get_stats(target)
+		if stats and 'recv_flood' in stats and 'recv_direct' in stats:
+			return stats['recv_flood'] + stats['recv_direct']
 		return None
 
-	async def get_tx_count(self) -> int | None:
+	async def get_tx_count(self, target: str | None = None) -> int | None:
 		"""
 		Get the total TX count for this radio
 		:return: eg 12
 		"""
-		dev_stats = await self.radio.commands.get_stats_packets()
-		if dev_stats.type == EventType.STATS_PACKETS:
-			return dev_stats.payload.get('sent', None)
-		# Data not available
+		stats = await self.get_stats(target)
+		if stats and 'sent_flood' in stats and 'sent_direct' in stats:
+			return stats['sent_flood'] + stats['sent_direct']
 		return None
 
-	async def get_flood_tx_count(self) -> int | None:
+	async def get_flood_tx_count(self, target: str | None = None) -> int | None:
 		"""
 		Get the TX flood count for this radio
 		:return: eg 12
 		"""
-		dev_stats = await self.radio.commands.get_stats_packets()
-		if dev_stats.type == EventType.STATS_PACKETS:
-			return dev_stats.payload.get('flood_tx', None)
-		# Data not available
+		stats = await self.get_stats(target)
+		if stats and 'sent_flood' in stats:
+			return stats['sent_flood']
 		return None
 
-	async def get_flood_rx_count(self) -> int | None:
+	async def get_flood_rx_count(self, target: str | None = None) -> int | None:
 		"""
 		Get the RX flood count for this radio
 		:return: eg 12
 		"""
-		dev_stats = await self.radio.commands.get_stats_packets()
-		if dev_stats.type == EventType.STATS_PACKETS:
-			return dev_stats.payload.get('flood_rx', None)
-		# Data not available
+		stats = await self.get_stats(target)
+		if stats and 'recv_flood' in stats:
+			return stats['recv_flood']
 		return None
 
-	async def get_direct_tx_count(self) -> int | None:
+	async def get_direct_tx_count(self, target: str | None = None) -> int | None:
 		"""
 		Get the TX direct count for this radio
 		:return: eg 12
 		"""
-		dev_stats = await self.radio.commands.get_stats_packets()
-		if dev_stats.type == EventType.STATS_PACKETS:
-			return dev_stats.payload.get('direct_tx', None)
-		# Data not available
+		stats = await self.get_stats(target)
+		if stats and 'sent_direct' in stats:
+			return stats['sent_direct']
 		return None
 
-	async def get_direct_rx_count(self) -> int | None:
+	async def get_direct_rx_count(self, target: str | None = None) -> int | None:
 		"""
 		Get the RX direct count for this radio
 		:return: eg 12
 		"""
-		dev_stats = await self.radio.commands.get_stats_packets()
-		if dev_stats.type == EventType.STATS_PACKETS:
-			return dev_stats.payload.get('direct_rx', None)
-		# Data not available
+		stats = await self.get_stats(target)
+		if stats and 'recv_direct' in stats:
+			return stats['recv_direct']
 		return None
 
 	def is_ready(self) -> bool:
@@ -612,8 +609,13 @@ class MeshcoreRadio(RadioPrototype):
 		if target and target == 'self':
 			target = None
 
+		cache_key = f"meshcore.stats.{target}"
+		cached = state.get(cache_key)
+		if cached:
+			return cached
+
 		if not target:
-			# Local stats
+			# Local stats, pulled from various sources and formatted to match remote lookups
 			stats = {}
 			raw = await self.radio.commands.get_stats_core()
 			if raw.type == EventType.STATS_CORE:
@@ -624,6 +626,8 @@ class MeshcoreRadio(RadioPrototype):
 					stats['recv_errors'] = raw.payload['errors']
 				if 'queue_len' in raw.payload:
 					stats['tx_queue_len'] = raw.payload['queue_len']
+				if 'battery_mv' in raw.payload:
+					stats['bat'] = raw.payload['battery_mv']
 
 			raw = await self.radio.commands.get_stats_radio()
 			if raw.type == EventType.STATS_RADIO:
@@ -651,6 +655,7 @@ class MeshcoreRadio(RadioPrototype):
 				if 'direct_rx' in raw.payload:
 					stats['recv_direct'] = raw.payload['direct_rx']
 
+			state.set(cache_key, stats, 60)
 			return stats
 		else:
 			retry = 0
@@ -662,6 +667,9 @@ class MeshcoreRadio(RadioPrototype):
 					logging.debug('Retrieved status from remote device: %s', stats)
 				except Exception as e:
 					logging.error('Failed to request status from %s: %s', target, e)
+
+			if stats:
+				state.set(cache_key, stats, 60)
 			return stats or {}
 
 	async def get_telemetry(self, target: str | None = None) -> dict:
@@ -680,6 +688,11 @@ class MeshcoreRadio(RadioPrototype):
 		if target and target == 'self':
 			target = None
 
+		cache_key = f"meshcore.telemetry.{target}"
+		cached = state.get(cache_key)
+		if cached:
+			return cached
+
 		if not target:
 			# Local telemetry
 			raw = await self.radio.commands.get_self_telemetry()
@@ -687,6 +700,7 @@ class MeshcoreRadio(RadioPrototype):
 				logging.debug('Retrieved telemetry from local device: %s', raw)
 				for data in raw.payload['lpp']:
 					telemetry[data['type']] = data['value']
+				state.set(cache_key, telemetry, 60)
 		else:
 			retry = 0
 			raw = None
@@ -700,6 +714,7 @@ class MeshcoreRadio(RadioPrototype):
 			if raw:
 				for data in raw:
 					telemetry[data['type']] = data['value']
+				state.set(cache_key, telemetry, 60)
 
 		return telemetry
 
@@ -769,7 +784,7 @@ class MeshcoreRadio(RadioPrototype):
 		if self.radio.is_connected:
 			maybe_stats = {
 				'battery_mv': await self.get_battery_voltage(),
-				'uptime_secs': await self.get_uptime_seconds(),
+				'uptime_secs': await self.get_system_uptime(),
 				'queue_len': await self.get_queue_length(),
 				'recv_errors': await self.get_error_count(),
 				'noise_floor': await self.get_noise_floor(),
@@ -795,6 +810,8 @@ class MeshcoreRadio(RadioPrototype):
 
 		for k, v in maybe_stats.items():
 			if v is not None:
+				if k == 'battery_mv':
+					v = v * 1000
 				payload['stats'][k] = v
 		
 		for connection in self.mqtt_connections:

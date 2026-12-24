@@ -26,6 +26,7 @@ import psutil
 
 from raspberry_pi_mesh_weather.libs.commands import get_command
 from raspberry_pi_mesh_weather.libs.config import config, SensorConfig
+from raspberry_pi_mesh_weather.libs.system_state import state
 from raspberry_pi_mesh_weather.services.service import ShutdownRequested, Service
 
 
@@ -177,6 +178,7 @@ async def daemon_main(test: bool = False):
 	# Load the appropriate radio
 	radio, radio_loaded = await _load_radio(config.radio.type)
 	if radio_loaded and radio:
+		state.radio = radio
 		services.append(radio)
 	else:
 		logging.error('Unable to load radio, bailing out')
@@ -195,10 +197,9 @@ async def daemon_main(test: bool = False):
 	# Load the shared scheduled tasks service (currently runs the morning and
 	# evening forecast broadcast, which is radio-independent once the radio
 	# implements `broadcast`)
-	if radio_loaded and radio:
-		scheduled, loadable = await _load_service('tasks', radio)
-		if loadable and scheduled:
-			services.append(scheduled)
+	scheduled, loadable = await _load_service('tasks')
+	if loadable and scheduled:
+		services.append(scheduled)
 
 	# Load Home Assistant integration if requested
 	if config.home_assistant.url:

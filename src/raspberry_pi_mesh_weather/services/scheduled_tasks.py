@@ -23,6 +23,7 @@ from datetime import datetime
 
 from raspberry_pi_mesh_weather.libs.commands import get_command
 from raspberry_pi_mesh_weather.libs.config import config
+from raspberry_pi_mesh_weather.libs.system_state import state
 from raspberry_pi_mesh_weather.libs.weather_alerts import get_new_alerts
 from raspberry_pi_mesh_weather.libs.zabbix import zabbix_publish_telemetry, zabbix_is_enabled
 from raspberry_pi_mesh_weather.services.radios.prototype import RadioPrototype
@@ -48,9 +49,8 @@ class ScheduledTasks(Service):
 	# Timers in seconds
 	SLEEP_SECONDS = 60  # 1 minute poll
 
-	def __init__(self, sender, clock=None):
+	def __init__(self, clock=None):
 		super().__init__()
-		self.sender: RadioPrototype = sender  # the mesh radio that transmits the results
 		self._clock = clock or datetime.now  # injectable for testing
 
 		self._current_timestamp = self._clock().now().timestamp() # Kept up to date each tick
@@ -76,7 +76,7 @@ class ScheduledTasks(Service):
 		result = cmd(None)
 		if result.success and result.has_data:
 			# Command successfully completed, send the broadcast and make a log of when it was sent
-			await self.sender.broadcast(result.message)
+			await state.radio.broadcast(result.message)
 			self._last_forecast = self._current_timestamp
 			return True
 		return False
@@ -98,7 +98,7 @@ class ScheduledTasks(Service):
 		result = cmd(None)
 		if result.success and result.has_data:
 			# Command successfully completed, send the broadcast and make a log of when it was sent
-			await self.sender.broadcast(result.message)
+			await state.radio.broadcast(result.message)
 			self._last_current = self._current_timestamp
 			return True
 		return False
@@ -128,11 +128,11 @@ class ScheduledTasks(Service):
 		alerts = '\n'.join(f"{alert['icon']}  {alert['title']}" for alert in new_alerts)
 
 		# Command successfully completed, send the broadcast and make a log of when it was sent
-		await self.sender.broadcast(alerts)
+		await state.radio.broadcast(alerts)
 		self._last_alert = self._current_timestamp
 		return True
 
-	async def run_repeater_telemetry(self, interval: int) -> bool:
+	async def run_node_telemetry(self, interval: int) -> bool:
 		"""
 		Pull telemetry from each configured monitored repeater and publish it
 		to monitoring systems.
@@ -142,6 +142,8 @@ class ScheduledTasks(Service):
 		if (self._current_timestamp - self._last_telemetry) < interval:
 			# Last telemetry pull was recent, do not spam the network
 			return False
+
+		# @TODO Move MQTT status posts here too
 
 		monitors = []
 		if zabbix_is_enabled():
@@ -155,20 +157,13 @@ class ScheduledTasks(Service):
 		nodes = config.monitored_nodes
 		for node in nodes:
 			if node.public_key == 'self':
-				node.public_key = self.sender.get_public_key().upper()
-
-			telemetry = await self.sender.get_telemetry(node.public_key)
-			stats = await self.sender.get_stats(node.public_key)
-
-			if len(telemetry) == 0 and len(stats) == 0:
-				logging.warning(f"No telemetry or stats for node [{node.public_key}]")
-				continue
-
-			merged = telemetry | stats
+				public_key = state.radio.get_public_key()
+			else:
+				public_key = node.public_key
 
 			# Send the metrics for this node to the configured systems
 			if 'zabbix' in monitors:
-				await zabbix_publish_telemetry(node.public_key, merged)
+				await zabbix_publish_telemetry(public_key)
 
 		self._last_telemetry = self._current_timestamp
 		return True
@@ -188,11 +183,11 @@ class ScheduledTasks(Service):
 	async def run(self):
 		# Wait until the radio is available
 		retry = 0
-		while retry < 3 and not self.sender.is_ready():
+		while retry < 3 and not state.radio.is_ready():
 			retry += 1
 			await asyncio.sleep(10)
 
-		if not self.sender.is_ready():
+		if not state.radio.is_ready():
 			logging.error('Radio did not become ready within allowed time!  Scheduled tasks disabled')
 			return
 
@@ -223,6 +218,6 @@ class ScheduledTasks(Service):
 				# Telemetry is pushed to MQTT/Zabbix, not broadcast over the mesh, so it
 				# does not count as a broadcast for this tick.
 				if task.name == 'telemetry':
-					await self.run_repeater_telemetry(task.interval)
+					await self.run_node_telemetry(task.interval)
 
 			await asyncio.sleep(self.SLEEP_SECONDS)

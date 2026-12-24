@@ -32,7 +32,7 @@ def zabbix_is_enabled() -> bool:
 	return True
 
 
-async def zabbix_publish_telemetry(public_key: str, telemetry: dict):
+async def zabbix_publish_telemetry(public_key: str):
 	"""
 	Publish telemetry about a node and send it to a Zabbix server
 
@@ -42,7 +42,6 @@ async def zabbix_publish_telemetry(public_key: str, telemetry: dict):
 
 	:param public_key: The full public key (or a prefix resolvable via the
 		discovered contacts) of the target node.
-	:param telemetry:
 	:return: None
 	"""
 	contact = get_contact_by_public_key(public_key)
@@ -53,8 +52,25 @@ async def zabbix_publish_telemetry(public_key: str, telemetry: dict):
 		logging.debug('[zabbix_publish_telemetry]: Could not resolve public key %s to a known node', public_key)
 		return
 
+	data = {
+		'meshcore.battery.voltage': await state.radio.get_battery_voltage(public_key),
+		'meshcore.system.temperature': await state.radio.get_system_temperature(public_key),
+		'meshcore.system.uptime': await state.radio.get_system_uptime(public_key),
+		'meshcore.tx.queue_len': await state.radio.get_queue_length(public_key),
+		'meshcore.tx.airtime': await state.radio.get_tx_air_seconds(public_key),
+		'meshcore.rx.airtime': await state.radio.get_rx_air_seconds(public_key),
+		'meshcore.tx.flood': await state.radio.get_flood_tx_count(public_key),
+		'meshcore.rx.flood': await state.radio.get_flood_rx_count(public_key),
+		'meshcore.tx.direct': await state.radio.get_direct_tx_count(public_key),
+		'meshcore.rx.direct': await state.radio.get_direct_rx_count(public_key),
+		'meshcore.rx.errors': await state.radio.get_error_count(public_key),
+		'meshcore.radio.last_snr': await state.radio.get_last_snr(public_key),
+		'meshcore.radio.last_rssi': await state.radio.get_last_rssi(public_key),
+		'meshcore.radio.noise_floor': await state.radio.get_noise_floor(public_key),
+	}
+
 	handler = Zabbix()
-	handler.push(contact, telemetry)
+	handler.push(contact, data)
 
 
 class Zabbix:
@@ -246,35 +262,8 @@ class Zabbix:
 			return False
 
 		values = []
-		key_map = {
-			'battery': 'meshcore.battery.voltage',
-			'voltage': 'meshcore.battery.voltage',
-			'temperature': 'meshcore.system.temperature',
-			'uptime': 'meshcore.system.uptime',
-			'tx_queue_len': 'meshcore.tx.queue_len',
-			'airtime': 'meshcore.tx.airtime',
-			'rx_airtime': 'meshcore.rx.airtime',
-			'sent_flood': 'meshcore.tx.flood',
-			'recv_flood': 'meshcore.rx.flood',
-			'sent_direct': 'meshcore.tx.direct',
-			'recv_direct': 'meshcore.rx.direct',
-			'recv_errors': 'meshcore.rx.errors',
-			'last_snr': 'meshcore.radio.last_snr',
-			'last_rssi': 'meshcore.radio.last_rssi',
-			'noise_floor': 'meshcore.radio.noise_floor',
-		}
-		key_skips = ['bat', 'nb_recv', 'nb_sent', 'full_evts', 'pubkey_pre', 'direct_dups', 'flood_dups']
-		for key, value in stats.items():
-			# Map the inbound Meshcore telemetry key to a Zabbix compatible version
-			if key in key_map:
-				key = key_map[key]
-			elif key in key_skips:
-				continue
-			else:
-				# Skip unknown / unsupported keys
-				logging.debug('Zabbix: Skipping unknown telemetry stat %s', key)
-				continue
 
+		for key, value in stats.items():
 			item_id = self.get_item_id(host_id, key)
 			if item_id is None:
 				logging.debug('Zabbix: No item with key %s on host %s; skipping', key, contact.name)

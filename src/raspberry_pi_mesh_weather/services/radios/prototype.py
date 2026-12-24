@@ -16,21 +16,118 @@ class RadioPrototype(Service):
 		"""
 		pass
 
-	async def get_telemetry(self, target: str | None = None) -> dict:
+	async def get_battery_voltage(self, target: str | None = None) -> float | None:
 		"""
-		Get the full telemetry for either this or a remote radio on the network
+		Get the battery voltage for this radio, in V
+		:param target: Target node to query
+		:return: eg 4.156
+		"""
+		pass
 
-		:param target: If a public key is defined, the radio is queried from the LoRa network
+	async def get_system_temperature(self, target: str | None = None) -> float | None:
+		"""
+		Get the system temperature for the requested radio, in C
+		:param target:
 		:return:
 		"""
 		pass
 
-	async def get_stats(self, target: str | None = None) -> dict:
+	async def get_system_uptime(self, target: str | None = None) -> int | None:
 		"""
-		Get the packet, RX, and TX status for the requested radio
-
+		Get the system uptime (in seconds since last boot) of the target node
 		:param target:
 		:return:
+		"""
+		pass
+
+	async def get_queue_length(self, target: str | None = None) -> int | None:
+		"""
+		Get the queue length for this radio
+		:return: eg 42
+		"""
+		pass
+
+	async def get_noise_floor(self, target: str | None = None) -> int | None:
+		"""
+		Get the noise floor for this radio
+		:return: eg -82
+		"""
+		pass
+
+	async def get_last_rssi(self, target: str | None = None) -> int | None:
+		"""
+		Get the last rssi for this radio
+		:return: eg -12
+		"""
+		pass
+
+	async def get_last_snr(self, target: str | None = None) -> float | None:
+		"""
+		Get the last SNR for this radio
+		:return: eg 12.0
+		"""
+		pass
+
+	async def get_tx_air_seconds(self, target: str | None = None) -> int | None:
+		"""
+		Get the number of seconds spent in transmitting
+		:return: eg 17
+		"""
+		pass
+
+	async def get_rx_air_seconds(self, target: str | None = None) -> int | None:
+		"""
+		Get the number of seconds spent in receiving
+		:return: eg 17
+		"""
+		pass
+
+	async def get_error_count(self, target: str | None = None) -> int | None:
+		"""
+		Get the RX error count for this radio
+		:return: eg 12
+		"""
+		pass
+
+	async def get_rx_count(self, target: str | None = None) -> int | None:
+		"""
+		Get the total RX count for this radio
+		:return: eg 12
+		"""
+		pass
+
+	async def get_tx_count(self, target: str | None = None) -> int | None:
+		"""
+		Get the total TX count for this radio
+		:return: eg 12
+		"""
+		pass
+
+	async def get_flood_tx_count(self, target: str | None = None) -> int | None:
+		"""
+		Get the TX flood count for this radio
+		:return: eg 12
+		"""
+		pass
+
+	async def get_flood_rx_count(self, target: str | None = None) -> int | None:
+		"""
+		Get the RX flood count for this radio
+		:return: eg 12
+		"""
+		pass
+
+	async def get_direct_tx_count(self, target: str | None = None) -> int | None:
+		"""
+		Get the TX direct count for this radio
+		:return: eg 12
+		"""
+		pass
+
+	async def get_direct_rx_count(self, target: str | None = None) -> int | None:
+		"""
+		Get the RX direct count for this radio
+		:return: eg 12
 		"""
 		pass
 
