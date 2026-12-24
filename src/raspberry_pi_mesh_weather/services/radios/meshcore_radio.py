@@ -946,10 +946,10 @@ class MeshcoreRadio(RadioPrototype):
 		for node in config.monitored_nodes:
 			if node.password:
 				login = await self.radio.commands.send_login_sync(node.public_key, node.password)
-				if login.type == EventType.ERROR:
-					logging.warning('Unable to connect to node %s, invalid password or out of range', node.public_key)
-				else:
+				if login and login.type == EventType.LOGIN_SUCCESS:
 					logging.info('Established admin connection to node %s', node.public_key)
+				else:
+					logging.warning('Unable to connect to node %s, invalid password or out of range', node.public_key)
 
 		logging.debug('Mesh Radio Ready!')
 		self.ready = True
