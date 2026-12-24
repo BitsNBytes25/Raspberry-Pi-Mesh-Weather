@@ -69,6 +69,8 @@ async def zabbix_publish_telemetry(public_key: str):
 		'meshcore.radio.last_snr': await state.radio.get_last_snr(public_key),
 		'meshcore.radio.last_rssi': await state.radio.get_last_rssi(public_key),
 		'meshcore.radio.noise_floor': await state.radio.get_noise_floor(public_key),
+		'meshcore.location.lat': contact.lat,
+		'meshcore.location.lon': contact.lon,
 	}
 
 	handler = Zabbix()
@@ -268,6 +270,9 @@ class Zabbix:
 			item_id = self.get_item_id(host_id, key)
 			if item_id is None:
 				logging.debug('Zabbix: No item with key %s on host %s; skipping', key, contact.name)
+				continue
+			if value is None:
+				logging.debug('Zabbix: item %s has no value, skipping', key)
 				continue
 			values.append({'itemid': item_id, 'value': value})
 
