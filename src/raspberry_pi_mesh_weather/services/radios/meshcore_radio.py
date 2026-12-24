@@ -38,6 +38,8 @@ class MeshcoreRadio(RadioPrototype):
 		self.weather_channel = 1
 		self.mqtt_connections = None
 		self.ready = False
+		self.response_queue: asyncio.Queue[str] | None = None
+		self.response_target: str | None = None
 
 	async def broadcast(self, text: str):
 		"""
@@ -75,6 +77,46 @@ class MeshcoreRadio(RadioPrototype):
 		else:
 			logging.debug(f"Ignored message on channel {channel}: {text}")
 
+	async def exec_command(self, target: str, command: str) -> str | None:
+		"""
+		Execute a command on a remote node and wait for the response
+
+		:param target:
+		:param command:
+		:return:
+		"""
+
+		cache_key = f"meshcore.command.{target}.{command}"
+		cached = state.get(cache_key)
+		if cached:
+			return cached
+
+		request = await self.radio.commands.send_cmd(target, command)
+		if request.type == EventType.ERROR:
+			logging.warning('Unable to send command %s to %s', command, target)
+			return None
+
+		# Tell the direct message handler that we're expecting a response from this node.
+		self.response_target = target
+		self.response_queue = asyncio.Queue()
+		deadline = asyncio.get_running_loop().time() + 5.0
+		while asyncio.get_running_loop().time() < deadline:
+			timeout = max(0.1, deadline - asyncio.get_running_loop().time())
+			try:
+				item = await asyncio.wait_for(self.response_queue.get(), timeout=timeout)
+				# Successful response, clear the expectation
+				self.response_target = None
+				self.response_queue = None
+				state.set(cache_key, item, 60)
+				return item
+			except asyncio.TimeoutError:
+				break
+
+		# Unsuccessful response, clear the expectation
+		self.response_target = None
+		self.response_queue = None
+		return None
+
 	async def run_direct_message(self, event):
 		"""
 		Event to handle direct messages received by this radio
@@ -89,6 +131,12 @@ class MeshcoreRadio(RadioPrototype):
 
 		text = event.payload.get('text', '').lower()
 		target = event.payload.get('pubkey_prefix', '')
+
+		if self.response_queue and self.response_target and self.response_target.upper().startswith(target.upper()):
+			# This was probably a direct reply from a query
+			# Slap the response onto that queue and clear the target.
+			await self.response_queue.put(text)
+			return
 
 		# Worker-thread call: embedding (when AI is enabled) is blocking and
 		# must not stall the daemon event loop.
@@ -423,21 +471,43 @@ class MeshcoreRadio(RadioPrototype):
 		# Data not available
 		return 0
 
-	async def get_model(self) -> str | None:
+	async def get_model(self, target: str | None = None) -> str | None:
 		"""
 		Get the board model for this radio
 		:return: eg: Heltec V4 OLED
 		"""
-		res = await self.radio.commands.send_device_query()
-		return res.payload.get('model', None)
+		if target and target.upper() == self.get_public_key().upper():
+			# re-map this to "self" so it queries the local hardware instead.
+			target = None
 
-	async def get_firmware(self) -> str | None:
+		if target and target == 'self':
+			target = None
+
+		if not target:
+			# Local
+			res = await self.radio.commands.send_device_query()
+			return res.payload.get('model', None)
+		else:
+			return await self.exec_command(target, 'board')
+
+	async def get_firmware(self, target: str | None = None) -> str | None:
 		"""
 		Get the board firmware for this radio
 		:return: eg: v1.18.0-8192837
 		"""
-		res = await self.radio.commands.send_device_query()
-		return res.payload.get('ver', None)
+		if target and target.upper() == self.get_public_key().upper():
+			# re-map this to "self" so it queries the local hardware instead.
+			target = None
+
+		if target and target == 'self':
+			target = None
+
+		if not target:
+			# Local
+			res = await self.radio.commands.send_device_query()
+			return res.payload.get('ver', None)
+		else:
+			return await self.exec_command(target, 'ver')
 
 	async def get_queue_length(self, target: str | None = None) -> int | None:
 		"""

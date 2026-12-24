@@ -56,6 +56,8 @@ async def zabbix_publish_telemetry(public_key: str):
 		'meshcore.battery.voltage': await state.radio.get_battery_voltage(public_key),
 		'meshcore.system.temperature': await state.radio.get_system_temperature(public_key),
 		'meshcore.system.uptime': await state.radio.get_system_uptime(public_key),
+		'meshcore.system.model': await state.radio.get_model(public_key),
+		'meshcore.system.version': await state.radio.get_firmware(public_key),
 		'meshcore.tx.queue_len': await state.radio.get_queue_length(public_key),
 		'meshcore.tx.airtime': await state.radio.get_tx_air_seconds(public_key),
 		'meshcore.rx.airtime': await state.radio.get_rx_air_seconds(public_key),
@@ -142,20 +144,17 @@ class Zabbix:
 			return zabbix_id
 
 		result = self._call('host.get', {'filter': {'host': public_key}, 'output': ['hostid'], 'limit': 1})
-		if not result:
+		if result:
+			zabbix_id = result[0]['hostid']
+		elif self.can_autocreate:
 			# Support autocreate
-			if self.can_autocreate:
-				result = [self.create_host(public_key)]
-			else:
-				return None
-
-		if not result:
+			zabbix_id = self.create_host(public_key)
+		else:
 			return None
 
-		zabbix_id = result[0]['hostid']
 		state.set(f"zabbix_host_{public_key}", zabbix_id)
 
-		if self.can_autocreate:
+		if self.can_autocreate and zabbix_id:
 			# Sync the host to Zabbix
 			# The same permissions for create host generally also apply to update host.
 			self.sync_host(zabbix_id, contact)
@@ -180,7 +179,8 @@ class Zabbix:
 						# 'value': get_wan_ip()
 						'value': '0.0.0.0/0'  # Use IPv4 wildcard to allow multiple observers to populate metrics.
 					}
-				]
+				],
+				'inventory_mode': 1
 			}
 		)
 
@@ -195,7 +195,8 @@ class Zabbix:
 			{
 				'host': public_key,
 				'groups': self.get_default_group_ids(),
-				'templates': self.get_default_template_ids()
+				'templates': self.get_default_template_ids(),
+				'inventory_mode': 1
 			}
 		)
 

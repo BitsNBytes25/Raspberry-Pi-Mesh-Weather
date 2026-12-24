@@ -150,3 +150,17 @@ class RadioPrototype(Service):
 		:return: Public key, such as "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 		"""
 		pass
+
+	async def get_model(self, target: str | None = None) -> str | None:
+		"""
+		Get the board model for this radio
+		:return: eg: Heltec V4 OLED
+		"""
+		pass
+
+	async def get_firmware(self, target: str | None = None) -> str | None:
+		"""
+		Get the board firmware for this radio
+		:return: eg: v1.18.0-8192837
+		"""
+		pass
