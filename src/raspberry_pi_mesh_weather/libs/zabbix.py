@@ -304,5 +304,5 @@ class Zabbix:
 		if result is None:
 			return False
 		logging.debug('Zabbix: history.push response: %s', result)
-		logging.info('Zabbix: Pushed %d value(s) to host %s', len(values), contact.name)
+		logging.info('Zabbix: Pushed %d value(s) for host %s', len(values), contact.name)
 		return True
