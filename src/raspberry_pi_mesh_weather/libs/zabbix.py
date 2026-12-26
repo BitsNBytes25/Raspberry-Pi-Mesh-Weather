@@ -10,11 +10,12 @@ Host names must match the radio's public key, and item keys must match the
 telemetry stat names (eg. `battery_mv`, `temperature`).  Telemetry for hosts or
 items that do not exist in Zabbix is skipped rather than treated as an error.
 """
-
+import json
 import logging
 from typing import Any
 import requests
 from raspberry_pi_mesh_weather.libs.config import config
+from raspberry_pi_mesh_weather.libs.geo import haversine_distance
 from raspberry_pi_mesh_weather.libs.mesh_contacts import MeshContact, get_contact_by_public_key
 from raspberry_pi_mesh_weather.libs.system_state import state
 
@@ -52,6 +53,25 @@ async def zabbix_publish_telemetry(public_key: str):
 		logging.debug('[zabbix_publish_telemetry]: Could not resolve public key %s to a known node', public_key)
 		return
 
+	neighbors_raw = await state.radio.get_neighbors(public_key)
+	neighbors = []
+	index = 0
+	for neighbor in neighbors_raw:
+		if contact.lat and contact.lon and neighbor['contact'].lat and neighbor['contact'].lon:
+			# Calculate the distance between the the nodes.
+			# This is an important metric for providing context to SNR.
+			distance = haversine_distance(contact.lat, contact.lon,neighbor['contact'].lat, neighbor['contact'].lon)
+		else:
+			distance = None
+		neighbors.append({
+			'{#INDEX}': index,
+			'{#PUBKEY}': neighbor['contact'].public_key[:8].upper(),
+			'{#NAME}': neighbor['contact'].name,
+			'snr': neighbor['snr'],
+			'distance': distance
+		})
+		index += 1
+
 	data = {
 		'meshcore.battery.voltage': await state.radio.get_battery_voltage(public_key),
 		'meshcore.system.temperature': await state.radio.get_system_temperature(public_key),
@@ -71,6 +91,7 @@ async def zabbix_publish_telemetry(public_key: str):
 		'meshcore.radio.noise_floor': await state.radio.get_noise_floor(public_key),
 		'meshcore.location.lat': contact.lat,
 		'meshcore.location.lon': contact.lon,
+		'meshcore.neighbors.json': json.dumps(neighbors)
 	}
 
 	handler = Zabbix()

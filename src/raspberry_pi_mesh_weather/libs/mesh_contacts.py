@@ -172,9 +172,11 @@ def get_contact_by_public_key(public_key: str) -> MeshContact | None:
 	:param public_key: The public key of the contact to look up
 	:return: The matching contact, or None if not found
 	"""
+	check = public_key.upper()
 	contacts = state.get('contacts', [])
 	for contact in contacts:
-		if contact.public_key == public_key:
+		# Check full key, but also support a fragment of a key for partial matches.
+		if contact.public_key.upper() == check or contact.public_key.upper().startswith(check):
 			return contact
 	return None
 

@@ -13,7 +13,7 @@ from raspberry_pi_mesh_weather.libs.commands import get_command, resolve_message
 from raspberry_pi_mesh_weather.libs.config import config
 from raspberry_pi_mesh_weather.libs.mesh_contacts import (
 	MeshContact,
-	store_contact, MeshContactType,
+	store_contact, MeshContactType, get_contact_by_public_key,
 )
 from raspberry_pi_mesh_weather.libs.meshcore_packet import MeshcorePacket
 from raspberry_pi_mesh_weather.libs.mqtt import MqttRunner
@@ -40,6 +40,10 @@ class MeshcoreRadio(RadioPrototype):
 		self.ready = False
 		self.response_queue: asyncio.Queue[str] | None = None
 		self.response_target: str | None = None
+		self._authenticated: dict[str, bool] = {}
+		"""
+		List of radios this node is authenticated to
+		"""
 
 	async def broadcast(self, text: str):
 		"""
@@ -189,7 +193,7 @@ class MeshcoreRadio(RadioPrototype):
 		self._radio_disconnected = True
 		self._disconnected_event.set()
 
-	async def new_contact(self, event):
+	async def run_new_contact(self, event):
 		"""
 		Event to handle adding a new contact during the run timer
 		:param event:
@@ -788,6 +792,43 @@ class MeshcoreRadio(RadioPrototype):
 
 		return telemetry
 
+	async def get_neighbors(self, target: str | None = None) -> list:
+		"""
+		Get visible neighbors and their signal-to-noise ratio (snr).
+
+		Each list item contains a `contact` for the MeshContact and `snr` (float).
+
+		:param target:
+		:return:
+		"""
+		if target and target.upper() == self.get_public_key().upper():
+			# re-map this to "self" so it queries the local hardware instead.
+			target = None
+
+		if target and target == 'self':
+			target = None
+
+		if not target:
+			# MeshCore doesn't support local neighbor lookups in the same fashion it does for repeaters
+			return []
+
+		result = await self.radio.commands.req_neighbours_sync(target)
+		if not result:
+			return []
+
+		ret = []
+		expiration = 86400 * 2  # Default timeout, 2 days without data
+		for entry in result['neighbours']:
+			if entry['secs_ago'] > expiration:
+				continue
+			contact = get_contact_by_public_key(entry['pubkey'])
+			if not contact:
+				contact = MeshContact()
+				contact.public_key = entry['pubkey']
+
+			ret.append({'contact': contact, 'snr': entry['snr']})
+		return ret
+
 	async def test(self):
 		contacts = await self.radio.commands.get_contacts()
 		if contacts.type != EventType.ERROR:
@@ -796,6 +837,7 @@ class MeshcoreRadio(RadioPrototype):
 				# Convert this to a standardized Contact (so it works on both MT and MC)
 				# and save to the persistent state
 				c = MeshContact.from_meshcore(contact)
+				store_contact(c)
 				logging.info('MeshCore: Visible Contact: %s - %s', c.public_key[:8], c.name)
 
 		logging.info('MeshCore: Battery: %s', await self.radio.commands.get_bat())
@@ -808,7 +850,11 @@ class MeshcoreRadio(RadioPrototype):
 		logging.info('MeshCore: Packets: %s', await self.radio.commands.get_stats_packets())
 		logging.info('MeshCore: Self Info: %s', self.radio.self_info)
 
+
 		#t = '9c234dde73b5153257eed104e321ba89bfc1f2152e7f8091872efbe22f47acd9'
+		#logging.info('remote neighbors: %s', await self.get_neighbors(t))
+		#logging.info('trace: %s', await self.radio.commands.send_path_discovery_sync(t))
+		# EventType.PATH_RESPONSE
 		#logging.info('remote req_telemetry_sync: %s', await self.radio.commands.req_telemetry_sync(t))
 		#logging.info('remote req_status_sync: %s', await self.radio.commands.req_status_sync(t))
 		#logging.info('remote req_basic_sync: %s', await self.radio.commands.req_basic_sync(t))
@@ -898,6 +944,34 @@ class MeshcoreRadio(RadioPrototype):
 			if "packets" in connection.options.usages and connection.connected:
 				connection.push_data(topic, payload)
 
+	async def authenticate(self, public_key: str, password: str) -> bool:
+		"""
+		Attempt an authentication to a remote node.
+
+		Caches the result, and if a login was successful, it immediately returns the result.
+		:param public_key:
+		:param password:
+		:return:
+		"""
+		if public_key in self._authenticated:
+			return self._authenticated[public_key]
+
+		login = await self.radio.commands.send_login_sync(public_key, password)
+		if login and login.type == EventType.LOGIN_SUCCESS:
+			logging.info('Established admin connection to node %s', public_key)
+			self._authenticated[public_key] = True
+			return True
+		else:
+			# Check if we have access to the node; if we do we can pretty definitely presume it's a bad password.
+			path = await self.radio.commands.send_path_discovery_sync(public_key)
+			if path and path.type == EventType.PATH_RESPONSE:
+				logging.warning('Failed password for node %s', public_key)
+				self._authenticated[public_key] = False
+				return False
+			else:
+				logging.warning('Unable to connect to node %s, invalid password or out of range', public_key)
+				return False
+
 	async def run(self):
 		# Timers in seconds
 		LOCAL_INTERVAL = 10800  # 3 hours
@@ -923,7 +997,7 @@ class MeshcoreRadio(RadioPrototype):
 		self.rx_log_subscription = self.radio.subscribe(EventType.RX_LOG_DATA, self.run_rx_log)
 		self.raw_data_subscription = self.radio.subscribe(EventType.RAW_DATA, self.run_raw_data)
 		self.status_subscription = self.radio.subscribe(EventType.STATUS_RESPONSE, self.run_status)
-		self.contact_subscription = self.radio.subscribe(EventType.NEW_CONTACT, self.new_contact)
+		self.contact_subscription = self.radio.subscribe(EventType.NEW_CONTACT, self.run_new_contact)
 		self.disconnect_subscription = self.radio.subscribe(EventType.DISCONNECTED, self.run_disconnected)
 
 		# Add "self" as a contact, in case it's needed for telemetry
@@ -941,15 +1015,6 @@ class MeshcoreRadio(RadioPrototype):
 				# Convert this to a standardized Contact (so it works on both MT and MC)
 				# and save to the persistent state
 				store_contact(MeshContact.from_meshcore(contact))
-
-		# Authenticate to any managed node
-		for node in config.monitored_nodes:
-			if node.password:
-				login = await self.radio.commands.send_login_sync(node.public_key, node.password)
-				if login and login.type == EventType.LOGIN_SUCCESS:
-					logging.info('Established admin connection to node %s', node.public_key)
-				else:
-					logging.warning('Unable to connect to node %s, invalid password or out of range', node.public_key)
 
 		logging.debug('Mesh Radio Ready!')
 		self.ready = True

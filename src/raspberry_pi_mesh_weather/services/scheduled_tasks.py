@@ -160,6 +160,9 @@ class ScheduledTasks(Service):
 				public_key = state.radio.get_public_key()
 			else:
 				public_key = node.public_key
+				if node.password:
+					if not await state.radio.authenticate(public_key, node.password):
+						continue
 
 			# Send the metrics for this node to the configured systems
 			if 'zabbix' in monitors:

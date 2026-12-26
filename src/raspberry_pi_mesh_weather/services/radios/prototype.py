@@ -164,3 +164,25 @@ class RadioPrototype(Service):
 		:return: eg: v1.18.0-8192837
 		"""
 		pass
+
+	async def authenticate(self, public_key: str, password: str) -> bool:
+		"""
+		Attempt an authentication to a remote node.
+
+		Caches the result, and if a login was successful, it immediately returns the result.
+		:param public_key:
+		:param password:
+		:return:
+		"""
+		pass
+
+	async def get_neighbors(self, target: str | None = None) -> list:
+		"""
+		Get visible neighbors and their signal-to-noise ratio (snr).
+
+		Each list item contains a `contact` for the MeshContact and `snr` (float).
+
+		:param target:
+		:return:
+		"""
+		pass
