@@ -956,21 +956,27 @@ class MeshcoreRadio(RadioPrototype):
 		if public_key in self._authenticated:
 			return self._authenticated[public_key]
 
-		login = await self.radio.commands.send_login_sync(public_key, password)
-		if login and login.type == EventType.LOGIN_SUCCESS:
-			logging.info('Established admin connection to node %s', public_key)
-			self._authenticated[public_key] = True
-			return True
-		else:
-			# Check if we have access to the node; if we do we can pretty definitely presume it's a bad password.
-			path = await self.radio.commands.send_path_discovery_sync(public_key)
-			if path and path.type == EventType.PATH_RESPONSE:
-				logging.warning('Failed password for node %s', public_key)
-				self._authenticated[public_key] = False
-				return False
+		retry = 0
+		while True:
+			retry += 1
+			login = await self.radio.commands.send_login_sync(public_key, password)
+			if login and login.type == EventType.LOGIN_SUCCESS:
+				logging.info('Established admin connection to node %s', public_key)
+				self._authenticated[public_key] = True
+				return True
 			else:
-				logging.warning('Unable to connect to node %s, invalid password or out of range', public_key)
-				return False
+				if retry < 3:
+					# Retry the login a couple times because LoRa links are unreliable.
+					continue
+				# Check if we have access to the node; if we do we can pretty definitely presume it's a bad password.
+				path = await self.radio.commands.send_path_discovery_sync(public_key)
+				if path and path.type == EventType.PATH_RESPONSE:
+					logging.warning('Failed password for node %s', public_key)
+					self._authenticated[public_key] = False
+					return False
+				else:
+					logging.warning('Unable to connect to node %s, invalid password or out of range', public_key)
+					return False
 
 	async def run(self):
 		# Timers in seconds

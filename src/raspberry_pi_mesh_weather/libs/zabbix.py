@@ -55,7 +55,7 @@ async def zabbix_publish_telemetry(public_key: str):
 
 	neighbors_raw = await state.radio.get_neighbors(public_key)
 	neighbors = []
-	index = 0
+	neighbors_data = {}
 	for neighbor in neighbors_raw:
 		if contact.lat and contact.lon and neighbor['contact'].lat and neighbor['contact'].lon:
 			# Calculate the distance between the the nodes.
@@ -63,14 +63,18 @@ async def zabbix_publish_telemetry(public_key: str):
 			distance = haversine_distance(contact.lat, contact.lon,neighbor['contact'].lat, neighbor['contact'].lon)
 		else:
 			distance = None
+
+		neighbor_key = neighbor['contact'].public_key[:8].upper()
+
 		neighbors.append({
-			'{#INDEX}': index,
-			'{#PUBKEY}': neighbor['contact'].public_key[:8].upper(),
+			'{#PUBKEY}': neighbor_key,
 			'{#NAME}': neighbor['contact'].name,
+		})
+
+		neighbors_data[neighbor_key] = {
 			'snr': neighbor['snr'],
 			'distance': distance
-		})
-		index += 1
+		}
 
 	data = {
 		'meshcore.battery.voltage': await state.radio.get_battery_voltage(public_key),
@@ -91,7 +95,8 @@ async def zabbix_publish_telemetry(public_key: str):
 		'meshcore.radio.noise_floor': await state.radio.get_noise_floor(public_key),
 		'meshcore.location.lat': contact.lat,
 		'meshcore.location.lon': contact.lon,
-		'meshcore.neighbors.json': json.dumps(neighbors)
+		'meshcore.neighbors.raw': json.dumps(neighbors),
+		'meshcore.neighbors.data': json.dumps(neighbors_data),
 	}
 
 	handler = Zabbix()
